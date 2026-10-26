@@ -147,6 +147,18 @@ a:hover {
     border-bottom: 1px solid var(--rule);
 }
 
+/* Nur in der Offline-Version: tools/build.mjs fuegt die Leiste ein */
+.offline-bar {
+    background: var(--blue-tint);
+    border-bottom: 1px solid var(--rule);
+    font-size: 0.92rem;
+}
+
+.offline-bar p {
+    margin-block: 0;
+    padding-block: 8px;
+}
+
 .site-header__inner {
     display: flex;
     align-items: center;
@@ -338,6 +350,10 @@ a:hover {
 .flow__server .flow__icon {
     background: var(--surface);
     color: var(--ink-muted);
+}
+
+.flow .flow__offline {
+    margin-top: 14px;
 }
 
 /* ---------- Generator ---------- */
@@ -893,6 +909,7 @@ td.action {
     color: var(--blue);
     font: inherit;
     font-weight: 650;
+    text-decoration: none;
     cursor: pointer;
 }
 
@@ -1142,6 +1159,25 @@ td.action {
     font-weight: 800;
 }
 
+/* Offline-Version: Knopf mit Groesse daneben, darunter die Schritte */
+.download {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 20px;
+    margin: 20px 0 28px;
+}
+
+.download .icon {
+    font-size: 1.15rem;
+}
+
+.content .download__meta {
+    color: var(--ink-muted);
+    font-size: 0.92rem;
+    line-height: 1.4;
+}
+
 .formats td:first-child {
     white-space: nowrap;
 }
@@ -1369,6 +1405,14 @@ td.action {
     .file {
         position: static;
         margin-top: 8px;
+    }
+}
+
+/* Mit "Offline nutzen" passt die Navigation erst ab 880px in eine Zeile.
+   Darunter fuehrt der Link unter "Wo Ihre Daten bleiben" zur Offline-Version. */
+@media (max-width: 879px) {
+    .site-nav__offline {
+        display: none;
     }
 }
 

@@ -67,8 +67,10 @@
             "Einzelpostenliste mit Summe zum Drucken, als PDF oder als Excel-Datei",
             "Wahl zwischen Einzelbuchung und Sammelbuchung auf dem Kontoauszug",
             "Prüfung von IBAN, BIC und Gläubiger-ID",
-            "Verarbeitung vollständig im Browser, kein Upload"
+            "Verarbeitung vollständig im Browser, kein Upload",
+            "Offline-Version zum Herunterladen, läuft ohne Internetverbindung"
           ],
+          "downloadUrl": "https://www.sepa-xml-generator.de/download/sepa-xml-generator-offline.zip",
           "dateModified": "2026-10-26",
           "publisher": { "@id": "https://www.webexperte.berlin/#org" }
         },
@@ -142,6 +144,11 @@
               "@type": "Question",
               "name": "Werden meine Daten übertragen oder gespeichert?",
               "acceptedAnswer": { "@type": "Answer", "text": "Nein. Die XML-Datei entsteht vollständig in Ihrem Browser, Zahlungsdaten werden an keinen Server gesendet. Nur Ihre eigenen Kontoangaben speichert der Browser lokal, damit sie beim nächsten Besuch vorausgefüllt sind. Der Quellcode ist auf GitHub einsehbar." }
+            },
+            {
+              "@type": "Question",
+              "name": "Kann ich den Generator ohne Internet nutzen?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Ja. Unter „Offline auf dem eigenen Computer nutzen“ laden Sie den Generator als ZIP-Datei herunter. Nach dem Entpacken öffnen Sie die Datei SEPA-XML-Generator.html per Doppelklick in Ihrem Browser; eine Installation oder Internetverbindung ist nicht nötig. Die Offline-Version aktualisiert sich nicht von selbst, die neueste Version finden Sie immer auf dieser Seite." }
             }
           ]
         }
@@ -172,6 +179,7 @@
                 <a href="#anleitung">Anleitung</a>
                 <a href="#formate">Formate</a>
                 <a href="#sicherheit">Sicherheit</a>
+                <a class="site-nav__offline" href="#offline">Offline nutzen</a>
                 <a href="#fragen">Fragen</a>
                 <a class="site-nav__source" href="https://github.com/mriege/sepa-xml-generator" target="_blank" rel="noopener"><svg class="icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>Quellcode</a>
             </nav>
@@ -208,6 +216,7 @@
                     <svg class="flow__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="4" y="4" width="16" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><rect x="4" y="13.5" width="16" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.5 7.25h.01M7.5 16.75h.01" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
                     <p><strong>Diese Website</strong>liefert nur die Seite aus. Konto- und Zahlungsdaten erreichen sie nie.</p>
                 </div>
+                <p class="flow__offline">Lieber ganz ohne Internet? Nutzen Sie die <a href="#offline">Offline-Version</a> auf Ihrem Computer.</p>
             </figure>
         </section>
 
@@ -533,6 +542,10 @@
                         <dd>Excel-Dateien werden im Browser gelesen, die XML-Datei entsteht im Browser. Die Seite sendet keine Konto- oder Zahlungsdaten, setzt keine Cookies und lädt weder Schriften noch Programmteile von fremden Servern.</dd>
                     </div>
                     <div>
+                        <dt>Auch offline nutzbar</dt>
+                        <dd>Wer ganz ohne Verbindung zu dieser Website arbeiten möchte, lädt den Generator als <a href="#offline">Offline-Version</a> herunter und nutzt ihn auf dem eigenen Computer.</dd>
+                    </div>
+                    <div>
                         <dt>Offener Quellcode</dt>
                         <dd>Der vollständige Code ist <a href="https://github.com/mriege/sepa-xml-generator" target="_blank" rel="noopener">auf GitHub</a> einsehbar. Jeder kann nachprüfen, dass keine Daten übertragen werden.</dd>
                     </div>
@@ -554,12 +567,29 @@
                 <p>Damit Sie Ihr Konto nicht jedes Mal neu eingeben müssen, speichert der Browser Ihre eigenen Kontoangaben und Einstellungen lokal (localStorage). Zahlungslisten werden nicht gespeichert. Sie können die Angaben jederzeit unter „Weitere Einstellungen“ im Generator löschen.</p>
             </section>
 
+            <!-- Offline-Version: tools/build.mjs erzeugt das ZIP bei jedem Build
+                 unter diesem festen Namen neu. ?v= muss zum "dateModified" im
+                 JSON-LD passen, sonst bricht der Build ab. -->
+            <section id="offline" aria-labelledby="h-offline">
+                <h2 id="h-offline">Offline auf dem eigenen Computer nutzen</h2>
+                <p>Den Generator gibt es auch zum Herunterladen. Er läuft dann auf Ihrem Computer, ohne Internetverbindung und ohne Installation, und funktioniert genauso wie hier auf der Seite.</p>
+                <div class="download">
+                    <a class="btn" href="download/sepa-xml-generator-offline.zip?v=2026-10-26" download><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Offline-Version herunterladen</a>
+                    <p class="download__meta">ZIP-Datei, etwa 0,4&nbsp;MB, immer auf dem Stand dieser Seite</p>
+                </div>
+                <ol class="howto">
+                    <li><strong>Herunterladen und entpacken.</strong> Unter Windows klicken Sie die ZIP-Datei mit der rechten Maustaste an und wählen „Alle extrahieren“. Am Mac genügt ein Doppelklick.</li>
+                    <li><strong>Generator öffnen.</strong> Doppelklicken Sie im entpackten Ordner auf „SEPA-XML-Generator.html“. Der Generator öffnet sich in Ihrem Browser.</li>
+                    <li><strong>Ab und zu aktualisieren.</strong> Die Offline-Version ändert sich nicht von selbst. Hier steht immer die neueste zum Download bereit; welche Version Sie haben, zeigt die Leiste oben im Generator.</li>
+                </ol>
+            </section>
+
             <section id="aenderungen" aria-labelledby="h-aenderungen">
                 <h2 id="h-aenderungen">Änderungsprotokoll</h2>
                 <ol class="changelog">
                     <li>
                         <time datetime="2026-10-26">26.10.2026</time>
-                        <p>Einzelpostenliste mit Summe zum Drucken, als PDF oder als Excel-Datei, etwa für die Steuerberatung. Unter „Weitere Einstellungen“ lässt sich wählen, ob die Bank die Zahlungen einzeln oder als Sammelbuchung auf dem Kontoauszug buchen soll.</p>
+                        <p>Einzelpostenliste mit Summe zum Drucken, als PDF oder als Excel-Datei, etwa für die Steuerberatung. Unter „Weitere Einstellungen“ lässt sich wählen, ob die Bank die Zahlungen einzeln oder als Sammelbuchung auf dem Kontoauszug buchen soll. Neu ist außerdem eine <a href="#offline">Offline-Version</a> zum Herunterladen, die ohne Internetverbindung läuft.</p>
                     </li>
                     <li>
                         <time datetime="2026-10-14">14.10.2026</time>
@@ -630,6 +660,10 @@
                     <details>
                         <summary>Werden meine Daten übertragen oder gespeichert?</summary>
                         <p>Nein. Die XML-Datei entsteht vollständig in Ihrem Browser, Zahlungsdaten werden an keinen Server gesendet. Nur Ihre eigenen Kontoangaben speichert der Browser lokal, damit sie beim nächsten Besuch vorausgefüllt sind. Der Quellcode ist auf GitHub einsehbar.</p>
+                    </details>
+                    <details>
+                        <summary>Kann ich den Generator ohne Internet nutzen?</summary>
+                        <p>Ja. Unter „<a href="#offline">Offline auf dem eigenen Computer nutzen</a>“ laden Sie den Generator als ZIP-Datei herunter. Nach dem Entpacken öffnen Sie die Datei SEPA-XML-Generator.html per Doppelklick in Ihrem Browser; eine Installation oder Internetverbindung ist nicht nötig. Die Offline-Version aktualisiert sich nicht von selbst, die neueste Version finden Sie immer auf dieser Seite.</p>
                     </details>
                 </div>
             </section>

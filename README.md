@@ -18,6 +18,7 @@ Kostenloser, datenschutzfreundlicher SEPA-XML Generator fuer Lastschriften (pain
 - **Konfiguration speichern/laden** - Bankdaten als JSON-Datei sichern
 - **Auto-Save** - Einstellungen werden automatisch im Browser (localStorage) gespeichert
 - **Echtzeit-Validierung** - IBAN-Checksumme, BIC-Format, Betraege, Glaeubiger-ID
+- **Offline-Version** - Download als ZIP; eine einzige HTML-Datei, die per Doppelklick ohne Internet und ohne Installation laeuft
 
 ## Datenschutz & Sicherheit
 
@@ -46,9 +47,14 @@ sepa-xml-generator/
 ├── vendor/               # SheetJS 0.18.5, wird erst bei Bedarf nachgeladen
 ├── favicon.svg, apple-touch-icon.png, og-image.png
 ├── robots.txt, sitemap.xml, llms.txt
-├── package.json          # Node.js-Konfiguration (nur fuer Tests)
+├── package.json          # Node.js-Konfiguration (Tests und Build)
+├── tools/
+│   ├── build.mjs         # Paket fuer den Webserver mit Offline-Version (npm run build)
+│   ├── fetch-xsd.mjs     # Schemata fuer die Tests laden
+│   └── build-blz-bic.mjs # BLZ->BIC-Tabelle erzeugen
 ├── tests/
 │   ├── sepa.test.js      # Automatisierte Tests (305 Tests)
+│   ├── build.test.js     # Paket, Offline-Version, FAQ-Abgleich (20 Tests)
 │   └── xsd/              # ISO-Schemata, psa/ = Profile fuer Oesterreich
 └── README.md             # Diese Datei
 ```
@@ -231,7 +237,7 @@ die weiterhin verbreiteten Formate `.02`/`.03` ungueltig machen.
 ### Externe Bibliotheken
 - [SheetJS (XLSX)](https://sheetjs.com/) v0.18.5 - Excel-Dateien lesen/schreiben. Liegt unter
   `vendor/` und wird erst geladen, wenn jemand den Excel-Bereich nutzt (rund 880 KB, die
-  beim ersten Seitenaufruf nicht anfallen).
+  beim ersten Seitenaufruf nicht anfallen). In der Offline-Version ist es eingebettet.
 - Schriften (SIL Open Font License, Lizenztexte in `fonts/`):
   [Source Sans 3](https://github.com/adobe-fonts/source-sans) fuer Text und Ueberschriften,
   [Atkinson Hyperlegible Mono](https://github.com/googlefonts/atkinson-hyperlegible-next-mono)
@@ -258,7 +264,7 @@ npm install
 npm test
 ```
 
-### Testabdeckung (305 Tests)
+### Testabdeckung (325 Tests)
 | Suite | Beschreibung |
 |---|---|
 | Lastschrift x Formate | Alle pain.008-Formate mit verschiedenen Optionen |
@@ -280,6 +286,8 @@ npm test
 | Lastschrift-Art | CORE/B2B gueltig, COR1 abgelehnt |
 | Konfigurations-Migration | Gespeichertes COR1 wird auf CORE gehoben |
 | Sammelbuchung (BtchBookg) | true/false an der Schema-Position nach PmtMtd, alle Formate, XSD |
+| Build und Offline-Version | Paket enthaelt jede verlinkte Datei, Offline-Datei ohne Verweise auf lokale Dateien |
+| FAQ und JSON-LD | Sichtbare Fragen und strukturierte Daten wortgleich |
 
 ### Schema-Validierung
 Die Zeichenketten-Pruefungen der uebrigen Suiten reichen nicht aus: drei
@@ -335,6 +343,40 @@ python3 -m http.server 8080
 # Oder direkt im Browser oeffnen
 open index.html
 ```
+
+Direkt per `file://` geoeffnet, blockiert Chrome die Schriften (CORS); die Seite
+zeigt dann die Ersatzschrift. Ueber den HTTP-Server tritt das nicht auf.
+
+## Veroeffentlichen
+
+```bash
+npm test
+npm run build
+```
+
+`npm run build` legt in `dist/` den Ordner `sepa-xml-generator-<Datum>-<Commit>/`
+an, daneben dasselbe als ZIP. Sein Inhalt kommt ins Webroot, einschliesslich
+`download/sepa-xml-generator-offline.zip`: Unter diesem festen Namen verlinkt
+die Seite die Offline-Version. Weil das ZIP bei jedem Build aus denselben
+Dateien wie die Seite entsteht, steht zum Download immer genau die Version
+bereit, die online ist. Enthaelt das Arbeitsverzeichnis nicht committete
+Aenderungen, endet der Ordnername auf `-dirty`.
+
+Vor jedem Release das Datum an allen Stellen angleichen: `dateModified` im
+JSON-LD, "Zuletzt aktualisiert" (Abschnitt Sicherheit und Fusszeile),
+`sitemap.xml` und `?v=` an geaenderten Dateien. Fuer den Download-Link prueft
+der Build, dass `?v=` zu `dateModified` passt, und bricht sonst ab – sonst
+liefern Browser-Caches womoeglich noch das alte ZIP.
+
+### Offline-Version
+Das ZIP enthaelt `SEPA-XML-Generator.html`, `Anleitung.txt` und `Lizenzen.txt`.
+Die HTML-Datei bettet Stylesheet, Schriften, Favicon und alle Skripte ein, auch
+SheetJS. Mit mehreren Dateien wuerde der Generator unter Windows leer bleiben,
+wenn jemand die HTML-Datei direkt aus der ZIP-Ansicht oeffnet, ohne zu
+entpacken; ausserdem blockiert Chrome unter `file://` nachgeladene Schriften.
+Der Build ergaenzt eine Leiste mit dem Stand und einem Link auf die neueste
+Version und bricht ab, sobald eine Ersetzung in `index.html` nicht mehr greift
+oder die Datei noch auf eine lokale Datei verweist.
 
 ## Lizenz
 

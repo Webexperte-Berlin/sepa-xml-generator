@@ -26,5 +26,6 @@ Die erzeugte Datei wird im Online-Banking oder in einer Banking-Software als Sam
 ## Links
 
 - [Generator](https://www.sepa-xml-generator.de/): das Werkzeug mit Anleitung, Formatübersicht und häufigen Fragen
+- [Offline-Version (ZIP)](https://www.sepa-xml-generator.de/download/sepa-xml-generator-offline.zip): der Generator als einzelne HTML-Datei, die per Doppelklick ohne Internetverbindung und ohne Installation läuft; immer auf dem Stand der Website
 - [Quellcode auf GitHub](https://github.com/mriege/sepa-xml-generator): Open Source, inklusive Tests und Schemata
 - [Herausgeber: Webexperte.Berlin](https://www.webexperte.berlin/)
