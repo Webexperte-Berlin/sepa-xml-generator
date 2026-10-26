@@ -13,6 +13,8 @@ Kostenloser, datenschutzfreundlicher SEPA-XML Generator fuer Lastschriften (pain
 - **Oesterreich** - Profile der PSA (Payment Services Austria): pain.001.001.09.austrian.005 / pain.008.001.08.austrian.004
 - **Excel-Upload** - Transaktionen per Excel-Datei (.xlsx/.xls) importieren
 - **Manuelle Eingabe** - Transaktionen einzeln hinzufuegen
+- **Einzelpostenliste** - Zahlungen mit Summe drucken, als PDF oder als Excel-Datei sichern (wieder einlesbar)
+- **Sammel- oder Einzelbuchung** - Buchungswunsch an die Bank (BtchBookg), Voreinstellung Einzelbuchung
 - **Konfiguration speichern/laden** - Bankdaten als JSON-Datei sichern
 - **Auto-Save** - Einstellungen werden automatisch im Browser (localStorage) gespeichert
 - **Echtzeit-Validierung** - IBAN-Checksumme, BIC-Format, Betraege, Glaeubiger-ID
@@ -46,7 +48,7 @@ sepa-xml-generator/
 ├── robots.txt, sitemap.xml, llms.txt
 ├── package.json          # Node.js-Konfiguration (nur fuer Tests)
 ├── tests/
-│   ├── sepa.test.js      # Automatisierte Tests (277 Tests)
+│   ├── sepa.test.js      # Automatisierte Tests (305 Tests)
 │   └── xsd/              # ISO-Schemata, psa/ = Profile fuer Oesterreich
 └── README.md             # Diese Datei
 ```
@@ -256,7 +258,7 @@ npm install
 npm test
 ```
 
-### Testabdeckung (277 Tests)
+### Testabdeckung (305 Tests)
 | Suite | Beschreibung |
 |---|---|
 | Lastschrift x Formate | Alle pain.008-Formate mit verschiedenen Optionen |
@@ -277,6 +279,7 @@ npm test
 | PSA-Profile | Formatzuordnung, Namespace, AT-spezifische Auslassungen |
 | Lastschrift-Art | CORE/B2B gueltig, COR1 abgelehnt |
 | Konfigurations-Migration | Gespeichertes COR1 wird auf CORE gehoben |
+| Sammelbuchung (BtchBookg) | true/false an der Schema-Position nach PmtMtd, alle Formate, XSD |
 
 ### Schema-Validierung
 Die Zeichenketten-Pruefungen der uebrigen Suiten reichen nicht aus: drei

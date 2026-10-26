@@ -2475,3 +2475,56 @@ describe('Konfigurations-Migration', () => {
     assertSchemaValid(doc.toString(), 'pain.008.001.08');
   });
 });
+
+// -------------------------------------------------------------------------
+// 21. Sammelbuchung (BtchBookg)
+// -------------------------------------------------------------------------
+//
+// Nutzerwunsch (Oktober 2026): Ein Verein wollte waehlen koennen, ob die Bank
+// die Lastschriften einzeln oder als eine Summe bucht; bis dahin stand in jeder
+// Datei fest <BtchBookg>false</BtchBookg>. Das Auswahlfeld unter "Weitere
+// Einstellungen" setzt PaymentInfo.batchBooking. Beide Werte muessen in allen
+// Formaten an der Schema-Position direkt nach PmtMtd landen.
+
+describe('Sammelbuchung (BtchBookg)', () => {
+
+  // Spiegelt generateAndDownload(): Der Wert des Auswahlfelds ist ein String.
+  const fromSelect = (value) => value === 'true';
+
+  const buildXml = (fmt, batchBooking) => {
+    const isDD = fmt.startsWith('pain.008');
+    const doc = isDD
+      ? createDirectDebitDoc(fmt, { transactions: TEST_DATA.accounts })
+      : createTransferDoc(fmt, { transactions: TEST_DATA.accounts });
+    if (batchBooking !== undefined) doc._paymentInfo[0].batchBooking = batchBooking;
+    return doc.toString();
+  };
+
+  for (const fmt of [...DD_FORMATS, ...CT_FORMATS]) {
+    it(`${fmt}: ohne Auswahl bleibt es bei Einzelbuchung`, () => {
+      // Bisheriges Verhalten – wer nichts einstellt, bekommt dieselbe Datei wie vorher
+      assert.match(buildXml(fmt), /<PmtMtd>(DD|TRF)<\/PmtMtd><BtchBookg>false<\/BtchBookg><NbOfTxs>/);
+    });
+
+    it(`${fmt}: Sammelbuchung landet als true direkt nach PmtMtd`, () => {
+      assert.match(buildXml(fmt, fromSelect('true')), /<PmtMtd>(DD|TRF)<\/PmtMtd><BtchBookg>true<\/BtchBookg><NbOfTxs>/);
+    });
+
+    it(`${fmt}: BtchBookg steht genau einmal (im PmtInf, nicht im GrpHdr)`, () => {
+      const xml = buildXml(fmt, fromSelect('true'));
+      assert.strictEqual(xml.match(/<BtchBookg>/g).length, 1);
+      assert.ok(!/<GrpHdr>[\s\S]*<BtchBookg>[\s\S]*<\/GrpHdr>/.test(xml), 'BtchBookg gehoert nicht in den GrpHdr');
+    });
+  }
+
+  it('Einzelbuchung aus dem Auswahlfeld wird als false geschrieben', () => {
+    assert.match(buildXml('pain.008.001.02', fromSelect('false')), /<BtchBookg>false<\/BtchBookg>/);
+  });
+
+  for (const fmt of XSD_FORMATS) {
+    it(`${fmt}: Einzel- und Sammelbuchung validieren gegen das Schema`, { skip: SKIP_XSD }, () => {
+      assertSchemaValid(buildXml(fmt, false), fmt);
+      assertSchemaValid(buildXml(fmt, true), fmt);
+    });
+  }
+});

@@ -12,6 +12,8 @@ Die erzeugte Datei wird im Online-Banking oder in einer Banking-Software als Sam
 - pain.001.001.08 und pain.001.001.09 – SEPA-Überweisung, neuere Schemata
 - pain.008.001.08.austrian.004 und pain.001.001.09.austrian.005 – Formate nach Spezifikation der Payment Services Austria (PSA) für österreichische Banken
 - Lastschrift-Verfahren CORE (Basislastschrift) und B2B (Firmenlastschrift); Sequenztypen FRST, RCUR, OOFF, FNAL
+- Buchungswunsch an die Bank: Einzelbuchung (Voreinstellung) oder Sammelbuchung (BtchBookg); ob die Bank ihn berücksichtigt, hängt von der Kontovereinbarung ab
+- Einzelpostenliste mit Summe zum Drucken, als PDF oder als Excel-Datei (z. B. für die Steuerberatung); die Excel-Datei lässt sich wieder einlesen
 
 ## Fakten
 

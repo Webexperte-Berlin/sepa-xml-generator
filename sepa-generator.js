@@ -7,6 +7,7 @@
  *   - Echtzeit-Validierung aller Formularfelder
  *   - Excel-Datei-Import (via SheetJS/XLSX)
  *   - SEPA-XML-Generierung und Download (via sepa.min.js)
+ *   - Einzelpostenliste zum Drucken/als PDF und als Excel-Datei
  *   - Konfigurationsverwaltung (localStorage + JSON-Datei)
  *
  * Abhaengigkeiten:
@@ -124,6 +125,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const sequenceTypeSelect = document.getElementById('sequenceType');
     /** Instrumentierung: CORE/B2B (nur Lastschrift) */
     const localInstrumentationSelect = document.getElementById('localInstrumentation');
+    /** Buchungswunsch: "false" = Einzelbuchung, "true" = Sammelbuchung (BtchBookg) */
+    const batchBookingSelect = document.getElementById('batchBooking');
     /** Auftraggeber-Name (nur Ueberweisung) */
     const debtorNameInput = document.getElementById('debtorName');
     /** Auftraggeber-IBAN (nur Ueberweisung) */
@@ -160,6 +163,13 @@ document.addEventListener('DOMContentLoaded', function() {
         total: document.getElementById('fsTotal'),
         missing: document.getElementById('fsMissing')
     };
+    /** Spalte mit dem Blatt "Ihre Datei" (klebt beim Scrollen, siehe updateStickyOffset) */
+    const fileAside = document.querySelector('.file');
+    /** Einzelpostenliste: Bereich mit den Knoepfen und Druckvorlage */
+    const listActions = document.getElementById('listActions');
+    const printListBtn = document.getElementById('printList');
+    const exportListBtn = document.getElementById('exportList');
+    const printSheet = document.getElementById('printSheet');
 
     // ============================================================
     // Anwendungsstatus
@@ -170,6 +180,14 @@ document.addEventListener('DOMContentLoaded', function() {
 
     /** Aktuelle Zahlungsart: 'directDebit' (Lastschrift) oder 'transfer' (Ueberweisung) */
     let currentPaymentType = 'directDebit';
+
+    /**
+     * Angaben zur zuletzt heruntergeladenen XML-Datei. Die Einzelpostenliste
+     * nennt Dateiname und Nachrichten-ID nur, solange Zahlungen und
+     * Einstellungen seitdem unveraendert sind (key = currentListKey()) –
+     * sonst wuerde die Liste auf eine Datei mit anderem Inhalt verweisen.
+     */
+    let lastDownload = null;
 
     // ============================================================
     // Initialisierung: Gespeicherte Konfiguration laden
@@ -223,6 +241,8 @@ document.addEventListener('DOMContentLoaded', function() {
     generateBtn.addEventListener('click', generateAndDownload);
     resetBtn.addEventListener('click', resetApp);
     downloadTemplateBtn.addEventListener('click', downloadExcelTemplate);
+    printListBtn.addEventListener('click', printPaymentList);
+    exportListBtn.addEventListener('click', exportPaymentList);
 
     // ============================================================
     // Event-Listener: Echtzeit-Feldvalidierung
@@ -263,6 +283,7 @@ document.addEventListener('DOMContentLoaded', function() {
     painFormatSelect.addEventListener('change', validateSelect);
     sequenceTypeSelect.addEventListener('change', validateSelect);
     localInstrumentationSelect.addEventListener('change', validateSelect);
+    batchBookingSelect.addEventListener('change', validateSelect);
 
     // ============================================================
     // Event-Listener: Auto-Save bei Feldaenderungen
@@ -272,7 +293,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     [painFormatSelect, initiatorNameInput, executionDateInput, creditorNameInput,
      creditorIBANInput, creditorBICInput, creditorIdInput, sequenceTypeSelect,
-     localInstrumentationSelect, debtorNameInput, debtorIBANInput, debtorBICInput].forEach(el => {
+     localInstrumentationSelect, batchBookingSelect, debtorNameInput, debtorIBANInput,
+     debtorBICInput].forEach(el => {
         if (el) el.addEventListener('change', saveConfigToStorage);
     });
 
@@ -281,11 +303,16 @@ document.addEventListener('DOMContentLoaded', function() {
     // ============================================================
 
     [painFormatSelect, executionDateInput, creditorNameInput, creditorIBANInput,
-     creditorIdInput, sequenceTypeSelect, localInstrumentationSelect,
+     creditorIdInput, sequenceTypeSelect, localInstrumentationSelect, batchBookingSelect,
      debtorNameInput, debtorIBANInput].forEach(el => {
         el.addEventListener('input', updateFileSummary);
         el.addEventListener('change', updateFileSummary);
     });
+
+    // Klebeposition des Blatts anpassen, wenn sich seine Hoehe (Liste
+    // "Noch offen", Einzelpostenliste) oder die Fensterhoehe aendert
+    new ResizeObserver(updateStickyOffset).observe(fileAside);
+    window.addEventListener('resize', updateStickyOffset);
 
     // Oesterreichisches Konto erkannt: Formatwechsel mit einem Klick
     useAtFormatBtn.addEventListener('click', () => {
@@ -360,6 +387,7 @@ document.addEventListener('DOMContentLoaded', function() {
                     if (config.creditorId) creditorIdInput.value = config.creditorId;
                     if (config.sequenceType) sequenceTypeSelect.value = config.sequenceType;
                     if (config.localInstrumentation) localInstrumentationSelect.value = migrateLocalInstrument(config.localInstrumentation);
+                    if (config.batchBooking !== undefined) batchBookingSelect.value = String(config.batchBooking) === 'true' ? 'true' : 'false';
                     if (config.debtorName) debtorNameInput.value = config.debtorName;
                     if (config.debtorIBAN) debtorIBANInput.value = config.debtorIBAN;
                     if (config.debtorBIC) debtorBICInput.value = config.debtorBIC;
@@ -483,15 +511,33 @@ document.addEventListener('DOMContentLoaded', function() {
             : '';
         generateBtn.disabled = missing.length > 0;
 
+        // Die Einzelpostenliste braucht nur Zahlungen; fehlende Kontoangaben
+        // erscheinen dort als "–".
+        listActions.hidden = currentTransactions.length === 0;
+
         // Kurzfassung der weiteren Einstellungen im aufklappbaren Bereich
         const parts = [fileSummary.format.textContent];
         if (isDD) {
             parts.push(sequenceTypeSelect.value, localInstrumentationSelect.value);
         }
+        parts.push(batchBookingSelect.value === 'true' ? 'Sammelbuchung' : 'Einzelbuchung');
         moreSummary.textContent = parts.join(', ');
 
         // Oesterreichisches Konto, aber kein AT-Format gewaehlt: Hinweis zeigen
         atHint.hidden = !(iban.startsWith('AT') && !SEPA.isAustrianFormat(painFormatSelect.value));
+    }
+
+    /**
+     * Das Blatt "Ihre Datei" klebt beim Scrollen 24px unter dem oberen Rand
+     * (position: sticky in style.css). Ist es hoeher als das Fenster, wird
+     * der Abstand negativ: Das Blatt scrollt dann mit, bis sein unteres Ende
+     * sichtbar ist, und klebt erst dort. Sonst lagen auf Laptop-Bildschirmen
+     * die Knoepfe der Einzelpostenliste dauerhaft unter dem Bildschirmrand.
+     * In der einspaltigen Ansicht ist das Blatt nicht sticky, top wirkt nicht.
+     */
+    function updateStickyOffset() {
+        const gap = 24;
+        fileAside.style.top = `${Math.min(gap, window.innerHeight - fileAside.offsetHeight - gap)}px`;
     }
 
     // ============================================================
@@ -902,6 +948,7 @@ document.addEventListener('DOMContentLoaded', function() {
         if (painFormatSelect.value) validateSelect({ target: painFormatSelect });
         if (sequenceTypeSelect.value) validateSelect({ target: sequenceTypeSelect });
         if (localInstrumentationSelect.value) validateSelect({ target: localInstrumentationSelect });
+        if (batchBookingSelect.value) validateSelect({ target: batchBookingSelect });
     }
 
     // ============================================================
@@ -1273,6 +1320,12 @@ document.addEventListener('DOMContentLoaded', function() {
             info.collectionDate = executionDate;
             info.requestedExecutionDate = executionDate;
 
+            // BtchBookg: Wunsch an die Bank, die Zahlungen einzeln (false) oder als
+            // eine Summe (true) auf dem eigenen Konto zu buchen. Banken duerfen
+            // stattdessen ihre Kontovereinbarung anwenden – darauf weist der
+            // Hinweis unter dem Auswahlfeld hin.
+            info.batchBooking = batchBookingSelect.value === 'true';
+
             if (isDirectDebit) {
                 // --- Lastschrift-Konfiguration ---
                 info.creditorName = sepaText(creditorNameInput.value, 70, painFormat);
@@ -1363,6 +1416,13 @@ document.addEventListener('DOMContentLoaded', function() {
             document.body.removeChild(a);
             URL.revokeObjectURL(url);
 
+            lastDownload = {
+                key: currentListKey(),
+                fileName: a.download,
+                msgId: doc.grpHdr.id,
+                pmtInfId: info.id
+            };
+
             showSuccess('Die XML-Datei wurde heruntergeladen. Laden Sie sie jetzt in Ihrem Online-Banking hoch.');
 
             // Wenn Text umgeschrieben wurde, den Nutzer darueber informieren –
@@ -1452,6 +1512,196 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // ============================================================
+    // Einzelpostenliste (Drucken / Excel)
+    // ============================================================
+    // Nachweis der einzelnen Zahlungen, etwa fuer die Steuerberatung. Viele
+    // Banken buchen eine SEPA-Datei als eine Summe auf dem Kontoauszug – die
+    // Liste zeigt, woraus sich diese Summe zusammensetzt.
+
+    /**
+     * Fingerabdruck aller Angaben, die in die XML-Datei einfliessen. Stimmt er
+     * mit lastDownload.key ueberein, beschreibt die Liste genau die zuletzt
+     * heruntergeladene Datei.
+     *
+     * @returns {string}
+     */
+    function currentListKey() {
+        return JSON.stringify([
+            painFormatSelect.value, executionDateInput.value, initiatorNameInput.value,
+            creditorNameInput.value, creditorIBANInput.value, creditorBICInput.value, creditorIdInput.value,
+            debtorNameInput.value, debtorIBANInput.value, debtorBICInput.value,
+            sequenceTypeSelect.value, localInstrumentationSelect.value, batchBookingSelect.value,
+            currentTransactions
+        ]);
+    }
+
+    /**
+     * Kopfangaben der Einzelpostenliste als [Bezeichnung, Wert]-Paare –
+     * gemeinsam fuer Druck und Excel-Export. Dateiname und Nachrichten-ID
+     * erscheinen nur, wenn die Liste zur zuletzt heruntergeladenen Datei passt;
+     * mit ihnen ordnet die Buchhaltung die Liste der Buchung auf dem
+     * Kontoauszug zu.
+     *
+     * @returns {Array<Array<string>>}
+     */
+    function paymentListFacts() {
+        const isDD = currentPaymentType === 'directDebit';
+        const name = (isDD ? creditorNameInput : debtorNameInput).value.trim();
+        const iban = (isDD ? creditorIBANInput : debtorIBANInput).value.replace(/\s/g, '').toUpperCase();
+        const date = executionDateInput.value
+            ? new Date(executionDateInput.value + 'T00:00:00')
+            : new Date();
+        const total = currentTransactions.reduce((sum, t) => sum + (t.amount || 0), 0);
+
+        const facts = [
+            ['Zahlungsart', isDD ? 'SEPA-Lastschrift' : 'SEPA-Überweisung'],
+            ['Kontoinhaber', name || '–'],
+            ['IBAN', iban ? formatIban(iban) : '–']
+        ];
+        if (isDD) {
+            facts.push(['Gläubiger-ID', creditorIdInput.value.trim().toUpperCase() || '–']);
+        }
+        facts.push(
+            [isDD ? 'Fällig am' : 'Ausführung am', date.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })],
+            ['Anzahl Zahlungen', String(currentTransactions.length)],
+            ['Summe', formatCurrency(total)]
+        );
+        if (lastDownload && lastDownload.key === currentListKey()) {
+            facts.push(
+                ['XML-Datei', lastDownload.fileName],
+                ['Nachrichten-ID', lastDownload.msgId],
+                ['Sammler-Referenz', lastDownload.pmtInfId]
+            );
+        }
+        return facts;
+    }
+
+    /**
+     * Dateiname ohne Endung, passend zur XML-Datei des Tages,
+     * z.B. "2026-10-26_SEPA_Lastschrift_Einzelposten".
+     *
+     * @returns {string}
+     */
+    function listFileBase() {
+        const date = new Date().toISOString().split('T')[0];
+        const type = currentPaymentType === 'directDebit' ? 'Lastschrift' : 'Überweisung';
+        return `${date}_SEPA_${type}_Einzelposten`;
+    }
+
+    /**
+     * Fuellt die Druckvorlage mit der Zahlungsliste und oeffnet den
+     * Druckdialog; dort laesst sich die Liste auch als PDF speichern. Im
+     * Druck erscheint nur die Vorlage, solange <body> die Klasse
+     * "is-printing-list" traegt (siehe style.css). Der Seitentitel wird
+     * voruebergehend zum Dateinamen, weil Browser ihn als PDF-Namen vorschlagen.
+     */
+    function printPaymentList() {
+        if (currentTransactions.length === 0) return;
+
+        const isDD = currentPaymentType === 'directDebit';
+        const count = currentTransactions.length;
+        const total = currentTransactions.reduce((sum, t) => sum + (t.amount || 0), 0);
+        const stand = new Date().toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' });
+
+        const facts = paymentListFacts()
+            .map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`)
+            .join('');
+        const rows = currentTransactions.map((t, index) => `
+            <tr>
+                <td class="num">${index + 1}</td>
+                <td><span class="cell-main">${escapeHtml(t.name)}</span><span class="cell-sub code">${escapeHtml(formatIban(t.iban))}</span></td>
+                <td>${escapeHtml(t.mandateId || '–')}</td>
+                <td>${escapeHtml(t.remittanceInfo || '–')}</td>
+                <td class="num">${formatCurrency(t.amount)}</td>
+            </tr>`).join('');
+
+        printSheet.innerHTML = `
+            <header class="print-sheet__head">
+                <h1>Einzelpostenliste zur ${isDD ? 'SEPA-Lastschrift' : 'SEPA-Überweisung'}</h1>
+                <p>Stand: ${escapeHtml(stand)} Uhr</p>
+            </header>
+            <dl class="print-sheet__facts">${facts}</dl>
+            <table>
+                <thead>
+                    <tr>
+                        <th scope="col" class="num">Nr.</th>
+                        <th scope="col">Name und IBAN</th>
+                        <th scope="col">${isDD ? 'Mandatsreferenz' : 'Referenz'}</th>
+                        <th scope="col">Verwendungszweck</th>
+                        <th scope="col" class="num">Betrag</th>
+                    </tr>
+                </thead>
+                <tbody>${rows}</tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="4">Summe (${count} Zahlung${count === 1 ? '' : 'en'})</td>
+                        <td class="num">${formatCurrency(total)}</td>
+                    </tr>
+                </tfoot>
+            </table>
+            <p class="print-sheet__note">${isDD ? 'Die Liste zeigt die eingereichten Lastschriften; Rücklastschriften bucht die Bank gesondert. ' : ''}Erstellt mit dem SEPA-XML-Generator, <span>www.sepa-xml-generator.de</span></p>`;
+
+        const pageTitle = document.title;
+        document.title = listFileBase();
+        document.body.classList.add('is-printing-list');
+        window.addEventListener('afterprint', () => {
+            document.body.classList.remove('is-printing-list');
+            document.title = pageTitle;
+        }, { once: true });
+        window.print();
+    }
+
+    /**
+     * Speichert die Zahlungsliste als Excel-Datei. Das erste Blatt hat
+     * dieselben Spalten wie die Vorlage, die Datei laesst sich also wieder
+     * hochladen – auch wenn die Zahlungen von Hand eingegeben wurden. Das
+     * zweite Blatt enthaelt die Kopfangaben mit Anzahl und Summe.
+     */
+    async function exportPaymentList() {
+        if (currentTransactions.length === 0) return;
+
+        let XLSX;
+        try {
+            XLSX = await ensureXlsx();
+        } catch (error) {
+            showError(error.message);
+            return;
+        }
+
+        const isDD = currentPaymentType === 'directDebit';
+        const header = isDD
+            ? ['Name', 'IBAN', 'BIC', 'Betrag', 'Verwendungszweck', 'Mandatsreferenz', 'Mandatsdatum']
+            : ['Name', 'IBAN', 'BIC', 'Betrag', 'Verwendungszweck', 'Referenz'];
+        const rows = currentTransactions.map(t => {
+            const row = [t.name, t.iban, t.bic || '', t.amount, t.remittanceInfo, t.mandateId || ''];
+            if (isDD) row.push(isoDate(t.mandateSignatureDate));
+            return row;
+        });
+
+        const ws = XLSX.utils.aoa_to_sheet([header, ...rows]);
+        // Betraege bleiben Zahlen (Excel kann damit rechnen), angezeigt mit
+        // zwei Nachkommastellen
+        rows.forEach((row, i) => {
+            const cell = ws[XLSX.utils.encode_cell({ r: i + 1, c: 3 })];
+            if (cell && cell.t === 'n') cell.z = '#,##0.00';
+        });
+        ws['!cols'] = [{ wch: 25 }, { wch: 30 }, { wch: 15 }, { wch: 12 }, { wch: 40 }, { wch: 20 }, { wch: 15 }];
+
+        const overview = XLSX.utils.aoa_to_sheet([
+            ...paymentListFacts(),
+            ['Stand', new Date().toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' })]
+        ]);
+        overview['!cols'] = [{ wch: 20 }, { wch: 45 }];
+
+        const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(wb, ws, 'Einzelposten');
+        XLSX.utils.book_append_sheet(wb, overview, 'Übersicht');
+        XLSX.writeFile(wb, `${listFileBase()}.xlsx`);
+
+        showSuccess('Einzelpostenliste gespeichert. Sie können die Datei hier auch wieder hochladen.');
+    }
+
+    // ============================================================
     // Zuruecksetzen
     // ============================================================
 
@@ -1480,7 +1730,8 @@ document.addEventListener('DOMContentLoaded', function() {
      * Wird bei jeder Feldaenderung automatisch aufgerufen (Auto-Save).
      *
      * Gespeicherte Felder: Zahlungsart, Pain-Format, Initiator, Datum,
-     * Glaeubigeor-Daten, Sequenztyp, Instrumentierung, Auftraggeber-Daten.
+     * Glaeubigeor-Daten, Sequenztyp, Instrumentierung, Buchungswunsch,
+     * Auftraggeber-Daten.
      */
     function saveConfigToStorage() {
         const config = {
@@ -1494,6 +1745,7 @@ document.addEventListener('DOMContentLoaded', function() {
             creditorId: creditorIdInput.value,
             sequenceType: sequenceTypeSelect.value,
             localInstrumentation: localInstrumentationSelect.value,
+            batchBooking: batchBookingSelect.value,
             debtorName: debtorNameInput.value,
             debtorIBAN: debtorIBANInput.value,
             debtorBIC: debtorBICInput.value
@@ -1540,8 +1792,9 @@ document.addEventListener('DOMContentLoaded', function() {
         });
         sequenceTypeSelect.value = 'RCUR';
         localInstrumentationSelect.value = 'CORE';
+        batchBookingSelect.value = 'false';
         updatePainFormatOptions(currentPaymentType);
-        [painFormatSelect, sequenceTypeSelect, localInstrumentationSelect].forEach(select => {
+        [painFormatSelect, sequenceTypeSelect, localInstrumentationSelect, batchBookingSelect].forEach(select => {
             select.classList.remove('valid', 'invalid');
         });
 
@@ -1561,6 +1814,7 @@ document.addEventListener('DOMContentLoaded', function() {
             creditorId: creditorIdInput.value,
             sequenceType: sequenceTypeSelect.value,
             localInstrumentation: localInstrumentationSelect.value,
+            batchBooking: batchBookingSelect.value,
             debtorName: debtorNameInput.value,
             debtorIBAN: debtorIBANInput.value,
             debtorBIC: debtorBICInput.value
@@ -1607,6 +1861,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (config.creditorId) creditorIdInput.value = config.creditorId;
             if (config.sequenceType) sequenceTypeSelect.value = config.sequenceType;
             if (config.localInstrumentation) localInstrumentationSelect.value = migrateLocalInstrument(config.localInstrumentation);
+            if (config.batchBooking !== undefined) batchBookingSelect.value = String(config.batchBooking) === 'true' ? 'true' : 'false';
             if (config.debtorName) debtorNameInput.value = config.debtorName;
             if (config.debtorIBAN) debtorIBANInput.value = config.debtorIBAN;
             if (config.debtorBIC) debtorBICInput.value = config.debtorBIC;
@@ -1821,6 +2076,20 @@ document.addEventListener('DOMContentLoaded', function() {
      */
     function formatIban(iban) {
         return String(iban || '').replace(/(.{4})(?=.)/g, '$1 ');
+    }
+
+    /**
+     * Datum als JJJJ-MM-TT, so wie die Library es in die XML schreibt
+     * (toISOString) – damit Excel-Export und Datei dasselbe Datum zeigen.
+     * Leere oder ungueltige Werte bleiben unveraendert.
+     *
+     * @param {Date|string} value - Datum aus Excel-Import oder Eingabe
+     * @returns {string}
+     */
+    function isoDate(value) {
+        if (!value) return '';
+        const d = new Date(value);
+        return isNaN(d.getTime()) ? String(value) : d.toISOString().substr(0, 10);
     }
 
     /**

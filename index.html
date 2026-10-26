@@ -39,7 +39,7 @@
     <link rel="apple-touch-icon" href="apple-touch-icon.png">
 
     <link rel="preload" href="fonts/source-sans-3-latin.woff2" as="font" type="font/woff2" crossorigin>
-    <link rel="stylesheet" href="style.css?v=2026-10-14">
+    <link rel="stylesheet" href="style.css?v=2026-10-26">
 
     <!-- Strukturierte Daten: Anwendung, Herausgeber und FAQ. Die FAQ-Texte
          entsprechen woertlich dem sichtbaren Abschnitt "Haeufige Fragen". -->
@@ -64,10 +64,12 @@
             "SEPA-Überweisung (pain.001.001.03, pain.001.001.08, pain.001.001.09)",
             "Österreich: PSA-Formate pain.001.001.09.austrian.005 und pain.008.001.08.austrian.004",
             "Import aus Excel (.xlsx, .xls) mit Vorlage",
+            "Einzelpostenliste mit Summe zum Drucken, als PDF oder als Excel-Datei",
+            "Wahl zwischen Einzelbuchung und Sammelbuchung auf dem Kontoauszug",
             "Prüfung von IBAN, BIC und Gläubiger-ID",
             "Verarbeitung vollständig im Browser, kein Upload"
           ],
-          "dateModified": "2026-10-14",
+          "dateModified": "2026-10-26",
           "publisher": { "@id": "https://www.webexperte.berlin/#org" }
         },
         {
@@ -90,6 +92,16 @@
               "@type": "Question",
               "name": "Wie lade ich die Datei bei meiner Bank hoch?",
               "acceptedAnswer": { "@type": "Answer", "text": "Im Online-Banking oder in der Banking-Software gibt es dafür einen eigenen Menüpunkt, je nach Bank etwa „Sammelauftrag“, „SEPA-Datei hochladen“ oder „Datei-Upload“. Für Lastschriften muss Ihre Bank das Lastschriftverfahren für Ihr Konto freigeschaltet haben (Inkassovereinbarung)." }
+            },
+            {
+              "@type": "Question",
+              "name": "Warum zeigt mein Kontoauszug nur eine Summe?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Ihre Bank hat den Auftrag als Sammelbuchung gebucht. Mit „Buchung auf Ihrem Kontoauszug“ unter „Weitere Einstellungen“ legen Sie fest, ob die Datei Einzelbuchungen oder eine Sammelbuchung anfordert; voreingestellt ist Einzelbuchung. Ob die Bank diesen Wunsch berücksichtigt, hängt von ihr und der Vereinbarung zu Ihrem Konto ab. Die Einzelposten einer Sammelbuchung zeigt das Online-Banking meist in den Details der Buchung." }
+            },
+            {
+              "@type": "Question",
+              "name": "Gibt es eine Einzelpostenliste oder einen Begleitzettel?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Ja. Sobald Zahlungen in der Liste stehen, können Sie unter „Ihre Datei“ eine Einzelpostenliste mit Summe drucken, über den Druckdialog als PDF speichern oder als Excel-Datei sichern, etwa für die Buchhaltung oder die Steuerberatung. Die Excel-Datei lässt sich später wieder hochladen. Einen Begleitzettel verlangen Banken bei SEPA-Dateien nicht mehr, Anzahl und Summe liest die Bank direkt aus der Datei." }
             },
             {
               "@type": "Question",
@@ -139,7 +151,7 @@
 
     <script src="sepa.min.js?v=2026-10-14" defer></script>
     <script src="blz-bic.js?v=2026-08-26" defer></script>
-    <script src="sepa-generator.js?v=2026-10-14" defer></script>
+    <script src="sepa-generator.js?v=2026-10-26" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#generator">Zum Generator springen</a>
@@ -314,6 +326,17 @@
 
                             <div class="fields">
                                 <div class="field field--wide">
+                                    <label for="batchBooking">Buchung auf Ihrem Kontoauszug</label>
+                                    <select id="batchBooking" aria-describedby="batchBookingHint">
+                                        <option value="false" selected>Jede Zahlung einzeln – Standard</option>
+                                        <option value="true">Alle Zahlungen als eine Summe (Sammelbuchung)</option>
+                                    </select>
+                                    <p class="field__hint" id="batchBookingHint">Ein Wunsch an Ihre Bank: Manche Banken buchen unabhängig davon so, wie es für Ihr Konto vereinbart ist.</p>
+                                </div>
+                            </div>
+
+                            <div class="fields">
+                                <div class="field field--wide">
                                     <label for="initiatorName">Datei erstellt von <span class="optional">optional</span></label>
                                     <input type="text" id="initiatorName" autocomplete="organization" aria-describedby="initiatorNameHint">
                                     <p class="field__hint" id="initiatorNameHint">Nur ausfüllen, wenn nicht der Kontoinhaber die Datei erstellt, z.&nbsp;B. ein Steuerbüro.</p>
@@ -433,6 +456,13 @@
                     <button type="button" id="generateBtn" class="btn btn--primary" disabled>XML-Datei herunterladen</button>
                     <p class="file__secure"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="11" width="14" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>Die Datei entsteht in Ihrem Browser. Es werden keine Daten übertragen.</p>
                     <p class="file__note">Ihre Bank zeigt beim Hochladen Anzahl und Summe an. Vergleichen Sie beides mit dieser Übersicht, bevor Sie den Auftrag freigeben.</p>
+                    <div class="file__list" id="listActions" hidden>
+                        <p><strong>Einzelpostenliste</strong> mit Summe für Ihre Unterlagen, etwa für Buchhaltung oder Steuerberatung:</p>
+                        <div class="file__list-buttons">
+                            <button type="button" id="printList" class="btn btn--quiet">Drucken oder als PDF sichern</button>
+                            <button type="button" id="exportList" class="btn btn--quiet">Als Excel-Datei sichern</button>
+                        </div>
+                    </div>
                 </div>
             </aside>
         </section>
@@ -448,7 +478,7 @@
                     <li><strong>Zahlungsart wählen.</strong> Lastschrift, wenn Sie Geld von Mitgliedern oder Kunden einziehen; Überweisung, wenn Sie Geld auszahlen.</li>
                     <li><strong>Eigenes Konto eintragen.</strong> Name und IBAN des Kontos, für Lastschriften zusätzlich Ihre Gläubiger-ID. Die Angaben bleiben für den nächsten Besuch in Ihrem Browser gespeichert.</li>
                     <li><strong>Zahlungen hinzufügen.</strong> Laden Sie eine Excel-Liste hoch – am einfachsten mit unserer Vorlage – oder geben Sie die Zahlungen einzeln ein.</li>
-                    <li><strong>Datei herunterladen und einreichen.</strong> Laden Sie die XML-Datei im Online-Banking oder in Ihrer Banking-Software als Sammelauftrag hoch und geben Sie ihn dort frei.</li>
+                    <li><strong>Datei herunterladen und einreichen.</strong> Laden Sie die XML-Datei im Online-Banking oder in Ihrer Banking-Software als Sammelauftrag hoch und geben Sie ihn dort frei. Für Ihre Unterlagen können Sie zusätzlich eine Einzelpostenliste drucken oder als Excel-Datei sichern.</li>
                 </ol>
             </section>
 
@@ -508,11 +538,11 @@
                     </div>
                     <div>
                         <dt>Geprüft gegen die offiziellen Schemata</dt>
-                        <dd>Über 270 automatisierte Tests prüfen die erzeugten Dateien gegen die XML-Schemata nach ISO 20022 und gegen die Spezifikation der Payment Services Austria. Von Nutzern gemeldete Ablehnungen durch Banken wurden behoben und als Test aufgenommen.</dd>
+                        <dd>Über 300 automatisierte Tests prüfen die erzeugten Dateien gegen die XML-Schemata nach ISO 20022 und gegen die Spezifikation der Payment Services Austria. Von Nutzern gemeldete Ablehnungen durch Banken wurden behoben und als Test aufgenommen.</dd>
                     </div>
                     <div>
                         <dt>Gepflegt</dt>
-                        <dd>Zuletzt aktualisiert am <time datetime="2026-10-14">14. Oktober 2026</time>. Was sich geändert hat, steht im <a href="#aenderungen">Änderungsprotokoll</a>.</dd>
+                        <dd>Zuletzt aktualisiert am <time datetime="2026-10-26">26. Oktober 2026</time>. Was sich geändert hat, steht im <a href="#aenderungen">Änderungsprotokoll</a>.</dd>
                     </div>
                     <div>
                         <dt>Herausgeber</dt>
@@ -527,6 +557,10 @@
             <section id="aenderungen" aria-labelledby="h-aenderungen">
                 <h2 id="h-aenderungen">Änderungsprotokoll</h2>
                 <ol class="changelog">
+                    <li>
+                        <time datetime="2026-10-26">26.10.2026</time>
+                        <p>Einzelpostenliste mit Summe zum Drucken, als PDF oder als Excel-Datei, etwa für die Steuerberatung. Unter „Weitere Einstellungen“ lässt sich wählen, ob die Bank die Zahlungen einzeln oder als Sammelbuchung auf dem Kontoauszug buchen soll.</p>
+                    </li>
                     <li>
                         <time datetime="2026-10-14">14.10.2026</time>
                         <p>Formate für Österreich nach der Spezifikation der Payment Services Austria (pain.001.001.09.austrian.005, pain.008.001.08.austrian.004). Übersichtlichere Oberfläche; Excel-Funktion und Schriften werden nicht mehr von fremden Servern geladen.</p>
@@ -556,6 +590,14 @@
                     <details>
                         <summary>Wie lade ich die Datei bei meiner Bank hoch?</summary>
                         <p>Im Online-Banking oder in der Banking-Software gibt es dafür einen eigenen Menüpunkt, je nach Bank etwa „Sammelauftrag“, „SEPA-Datei hochladen“ oder „Datei-Upload“. Für Lastschriften muss Ihre Bank das Lastschriftverfahren für Ihr Konto freigeschaltet haben (Inkassovereinbarung).</p>
+                    </details>
+                    <details>
+                        <summary>Warum zeigt mein Kontoauszug nur eine Summe?</summary>
+                        <p>Ihre Bank hat den Auftrag als Sammelbuchung gebucht. Mit „Buchung auf Ihrem Kontoauszug“ unter „Weitere Einstellungen“ legen Sie fest, ob die Datei Einzelbuchungen oder eine Sammelbuchung anfordert; voreingestellt ist Einzelbuchung. Ob die Bank diesen Wunsch berücksichtigt, hängt von ihr und der Vereinbarung zu Ihrem Konto ab. Die Einzelposten einer Sammelbuchung zeigt das Online-Banking meist in den Details der Buchung.</p>
+                    </details>
+                    <details>
+                        <summary>Gibt es eine Einzelpostenliste oder einen Begleitzettel?</summary>
+                        <p>Ja. Sobald Zahlungen in der Liste stehen, können Sie unter „Ihre Datei“ eine Einzelpostenliste mit Summe drucken, über den Druckdialog als PDF speichern oder als Excel-Datei sichern, etwa für die Buchhaltung oder die Steuerberatung. Die Excel-Datei lässt sich später wieder hochladen. Einen Begleitzettel verlangen Banken bei SEPA-Dateien nicht mehr, Anzahl und Summe liest die Bank direkt aus der Datei.</p>
                     </details>
                     <details>
                         <summary>Welches Format soll ich wählen?</summary>
@@ -596,7 +638,7 @@
 
     <footer class="site-footer">
         <div class="wrap site-footer__inner">
-            <p>SEPA-XML-Generator, ein kostenloses Werkzeug von <a href="https://www.webexperte.berlin/" target="_blank" rel="noopener">Webexperte.Berlin</a>. Zuletzt aktualisiert am 14.10.2026.</p>
+            <p>SEPA-XML-Generator, ein kostenloses Werkzeug von <a href="https://www.webexperte.berlin/" target="_blank" rel="noopener">Webexperte.Berlin</a>. Zuletzt aktualisiert am 26.10.2026.</p>
             <nav aria-label="Rechtliches und Hilfe">
                 <a href="https://www.webexperte.berlin/impressum.html" target="_blank" rel="noopener">Impressum</a>
                 <a href="https://www.webexperte.berlin/datenschutz.html" target="_blank" rel="noopener">Datenschutzerklärung</a>
@@ -605,6 +647,10 @@
             </nav>
         </div>
     </footer>
+
+    <!-- Einzelpostenliste: wird beim Klick auf "Drucken" aus der Zahlungsliste
+         befuellt und ist nur dann im Druck sichtbar (siehe style.css). -->
+    <section id="printSheet" class="print-sheet" aria-label="Einzelpostenliste"></section>
 
     <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
 </body>

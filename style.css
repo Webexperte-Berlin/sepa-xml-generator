@@ -1065,6 +1065,27 @@ td.action {
     font-size: 0.88rem;
 }
 
+/* Einzelpostenliste: erscheint, sobald Zahlungen in der Liste stehen */
+.file__list {
+    margin-top: 10px;
+    padding-top: 10px;
+    border-top: 1px dotted var(--rule);
+    color: var(--ink-muted);
+    font-size: 0.88rem;
+}
+
+.file__list strong {
+    color: var(--ink);
+}
+
+.file__list-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 2px 20px;
+    margin-top: 4px;
+    font-size: 0.98rem;
+}
+
 /* ---------- Inhalte ---------- */
 
 .content {
@@ -1443,5 +1464,127 @@ td.action {
     *::after {
         animation-duration: 0.01ms !important;
         transition-duration: 0.01ms !important;
+    }
+}
+
+/* ---------- Einzelpostenliste (nur im Druck) ----------
+   sepa-generator.js fuellt #printSheet und setzt waehrend des Druckens
+   body.is-printing-list. Ein normales Drucken der Seite bleibt unveraendert. */
+
+.print-sheet {
+    display: none;
+}
+
+@media print {
+    @page {
+        size: A4;
+        margin: 16mm 14mm;
+    }
+
+    body.is-printing-list {
+        font-size: 10pt;
+        line-height: 1.4;
+    }
+
+    body.is-printing-list > :not(.print-sheet) {
+        display: none !important;
+    }
+
+    body.is-printing-list .print-sheet {
+        display: block;
+        color: #000;
+    }
+
+    .print-sheet__head {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        gap: 12pt;
+        padding-bottom: 6pt;
+        border-bottom: 1.5pt solid #000;
+    }
+
+    .print-sheet__head h1 {
+        font-size: 15pt;
+    }
+
+    .print-sheet__head p {
+        white-space: nowrap;
+    }
+
+    .print-sheet__facts {
+        display: grid;
+        grid-template-columns: max-content minmax(0, 1fr);
+        gap: 2pt 16pt;
+        margin: 10pt 0 14pt;
+    }
+
+    .print-sheet__facts > div {
+        display: contents;
+    }
+
+    .print-sheet__facts dt {
+        color: #444;
+    }
+
+    .print-sheet__facts dd {
+        margin: 0;
+        font-weight: 650;
+        overflow-wrap: anywhere;
+    }
+
+    .print-sheet table {
+        font-size: 9.5pt;
+    }
+
+    .print-sheet th,
+    .print-sheet td {
+        padding: 4pt 6pt;
+        border-bottom: 0.5pt solid #999;
+        overflow-wrap: anywhere;
+    }
+
+    .print-sheet th {
+        background: none;
+        color: #000;
+        font-size: 9pt;
+        border-bottom: 1pt solid #000;
+    }
+
+    /* Kopfzeile auf jeder Seite wiederholen, Summe nur am Ende */
+    .print-sheet thead {
+        display: table-header-group;
+    }
+
+    .print-sheet tfoot {
+        display: table-row-group;
+    }
+
+    .print-sheet tr {
+        break-inside: avoid;
+    }
+
+    .print-sheet tfoot td {
+        border-top: 1pt solid #000;
+        border-bottom: 0;
+        font-weight: 750;
+    }
+
+    .print-sheet .cell-sub {
+        color: #444;
+    }
+
+    .print-sheet .cell-sub.code {
+        font-size: 8.5pt;
+    }
+
+    .print-sheet__note {
+        margin-top: 12pt;
+        color: #444;
+        font-size: 8.5pt;
+    }
+
+    .print-sheet__note span {
+        white-space: nowrap;
     }
 }
