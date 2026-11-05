@@ -71,7 +71,7 @@
             "Offline-Version zum Herunterladen, läuft ohne Internetverbindung"
           ],
           "downloadUrl": "https://www.sepa-xml-generator.de/download/sepa-xml-generator-offline.zip",
-          "dateModified": "2026-10-26",
+          "dateModified": "2026-11-05",
           "publisher": { "@id": "https://www.webexperte.berlin/#org" }
         },
         {
@@ -156,9 +156,9 @@
     }
     </script>
 
-    <script src="sepa.min.js?v=2026-10-14" defer></script>
+    <script src="sepa.min.js?v=2026-11-05" defer></script>
     <script src="blz-bic.js?v=2026-08-26" defer></script>
-    <script src="sepa-generator.js?v=2026-10-26" defer></script>
+    <script src="sepa-generator.js?v=2026-11-05" defer></script>
 </head>
 <body>
     <a class="skip-link" href="#generator">Zum Generator springen</a>
@@ -416,6 +416,10 @@
                                 <label for="manualReference" id="manualReferenceLabel">Mandatsreferenz</label>
                                 <input type="text" id="manualReference" class="code" maxlength="35" placeholder="MAND-001" required>
                             </div>
+                            <div class="field" id="manualMandateDateField">
+                                <label for="manualMandateDate">Mandatsdatum <span class="optional">optional</span></label>
+                                <input type="date" id="manualMandateDate">
+                            </div>
                         </div>
                         <button type="button" id="addManualEntry" class="btn">Zahlung hinzufügen</button>
                     </div>
@@ -527,7 +531,7 @@
                             <tr><td>Betrag</td><td>Pflicht</td><td>Pflicht</td><td>In Euro, höchstens zwei Nachkommastellen</td></tr>
                             <tr><td>Verwendungszweck</td><td>empfohlen</td><td>empfohlen</td><td>Höchstens 140 Zeichen</td></tr>
                             <tr><td>Mandatsreferenz</td><td>Pflicht</td><td>–</td><td>Höchstens 35 Zeichen</td></tr>
-                            <tr><td>Mandatsdatum</td><td>empfohlen</td><td>–</td><td>Datum der Unterschrift unter dem Mandat</td></tr>
+                            <tr><td>Mandatsdatum</td><td>empfohlen</td><td>–</td><td>Datum der Unterschrift unter dem Mandat, nicht die Fälligkeit. Ohne Angabe steht das heutige Datum in der Datei.</td></tr>
                             <tr><td>Referenz</td><td>–</td><td>optional</td><td>Erscheint beim Empfänger als Ende-zu-Ende-Referenz</td></tr>
                         </tbody>
                     </table>
@@ -555,7 +559,7 @@
                     </div>
                     <div>
                         <dt>Gepflegt</dt>
-                        <dd>Zuletzt aktualisiert am <time datetime="2026-10-26">26. Oktober 2026</time>. Was sich geändert hat, steht im <a href="#aenderungen">Änderungsprotokoll</a>.</dd>
+                        <dd>Zuletzt aktualisiert am <time datetime="2026-11-05">5. November 2026</time>. Was sich geändert hat, steht im <a href="#aenderungen">Änderungsprotokoll</a>.</dd>
                     </div>
                     <div>
                         <dt>Herausgeber</dt>
@@ -574,7 +578,7 @@
                 <h2 id="h-offline">Offline auf dem eigenen Computer nutzen</h2>
                 <p>Den Generator gibt es auch zum Herunterladen. Er läuft dann auf Ihrem Computer, ohne Internetverbindung und ohne Installation, und funktioniert genauso wie hier auf der Seite.</p>
                 <div class="download">
-                    <a class="btn" href="download/sepa-xml-generator-offline.zip?v=2026-10-26" download><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Offline-Version herunterladen</a>
+                    <a class="btn" href="download/sepa-xml-generator-offline.zip?v=2026-11-05" download><svg class="icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v11m-4.5-4.5L12 15l4.5-4.5M5 19.5h14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Offline-Version herunterladen</a>
                     <p class="download__meta">ZIP-Datei, etwa 0,4&nbsp;MB, immer auf dem Stand dieser Seite</p>
                 </div>
                 <ol class="howto">
@@ -587,6 +591,10 @@
             <section id="aenderungen" aria-labelledby="h-aenderungen">
                 <h2 id="h-aenderungen">Änderungsprotokoll</h2>
                 <ol class="changelog">
+                    <li>
+                        <time datetime="2026-11-05">05.11.2026</time>
+                        <p>Fehler behoben: Das Mandatsdatum aus Excel stand einen Tag zu früh in der Datei, als Text eingetragene Daten wie 04.03.2026 wurden falsch gelesen. Die Zahlungsliste zeigt das Mandatsdatum jetzt an, bei der Eingabe von Hand lässt es sich angeben, und nicht lesbare Werte werden vor dem Erstellen gemeldet.</p>
+                    </li>
                     <li>
                         <time datetime="2026-10-26">26.10.2026</time>
                         <p>Einzelpostenliste mit Summe zum Drucken, als PDF oder als Excel-Datei, etwa für die Steuerberatung. Unter „Weitere Einstellungen“ lässt sich wählen, ob die Bank die Zahlungen einzeln oder als Sammelbuchung auf dem Kontoauszug buchen soll. Neu ist außerdem eine <a href="#offline">Offline-Version</a> zum Herunterladen, die ohne Internetverbindung läuft.</p>
@@ -672,7 +680,7 @@
 
     <footer class="site-footer">
         <div class="wrap site-footer__inner">
-            <p>SEPA-XML-Generator, ein kostenloses Werkzeug von <a href="https://www.webexperte.berlin/" target="_blank" rel="noopener">Webexperte.Berlin</a>. Zuletzt aktualisiert am 26.10.2026.</p>
+            <p>SEPA-XML-Generator, ein kostenloses Werkzeug von <a href="https://www.webexperte.berlin/" target="_blank" rel="noopener">Webexperte.Berlin</a>. Zuletzt aktualisiert am 05.11.2026.</p>
             <nav aria-label="Rechtliches und Hilfe">
                 <a href="https://www.webexperte.berlin/impressum.html" target="_blank" rel="noopener">Impressum</a>
                 <a href="https://www.webexperte.berlin/datenschutz.html" target="_blank" rel="noopener">Datenschutzerklärung</a>

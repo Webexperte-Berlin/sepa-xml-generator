@@ -823,7 +823,9 @@ function processExcelRows(rows, paymentType) {
       };
       if (paymentType === 'directDebit') {
         t.mandateId = cellToString(getCell(norm, ['mandatsreferenz', 'mandateid']));
-        t.mandateSignatureDate = getCell(norm, ['mandatsdatum', 'mandatedate']) || '';
+        const rawDate = getCell(norm, ['mandatsdatum', 'mandatedate']);
+        const iso = SEPA.toIsoDate(rawDate);
+        t.mandateSignatureDate = iso === null ? rawDate : iso;
       } else {
         t.mandateId = cellToString(getCell(norm, ['referenz', 'reference']));
       }
@@ -872,8 +874,10 @@ function excelToXML(rows, paymentType, painFormat) {
       txn.mandateId = sepaId(t.mandateId, 35);
       // end2endId muss auch bei DD gesetzt werden, sonst <EndToEndId/> leer.
       txn.end2endId = sepaId(t.mandateId, 35) || 'NOTPROVIDED';
-      const d = t.mandateSignatureDate ? new Date(t.mandateSignatureDate) : new Date();
-      txn.mandateSignatureDate = isNaN(d.getTime()) ? new Date() : d;
+      // Der Generator stoppt nicht lesbare Daten vorab mit einer Meldung.
+      const sig = SEPA.toIsoDate(t.mandateSignatureDate);
+      if (sig === null) throw new Error(`Mandatsdatum nicht lesbar: ${t.mandateSignatureDate}`);
+      txn.mandateSignatureDate = new Date(sig || SEPA.toIsoDate(new Date()));
       txn.remittanceInfo = sepaText(t.remittanceInfo, 140, painFormat);
       info.addTransaction(txn);
     }
@@ -1250,16 +1254,21 @@ describe('Excel-Import: End-to-End Pipeline', () => {
     assert.ok(xml.includes('<DtOfSgntr>2025-03-20</DtOfSgntr>'), 'Falsches Mandatsdatum');
   });
 
-  it('ungültiges Mandatsdatum nutzt Fallback (heute)', () => {
+  it('ungültiges Mandatsdatum wird nicht still durch heute ersetzt', () => {
     const rows = [{
       Name: 'Anna Schmidt', IBAN: 'DE75512108001245126199', BIC: 'SOLADEST600',
       Betrag: 25, Verwendungszweck: 'Beitrag', Mandatsreferenz: 'M-001', Mandatsdatum: 'UNGUELTIG',
     }];
-    // Sollte nicht werfen – ungültiges Datum führt zum Fallback auf new Date()
-    assert.doesNotThrow(() => {
-      const xml = excelToXML(rows, 'directDebit', 'pain.008.001.08');
-      assert.ok(xml.includes('<DtOfSgntr>'), 'Mandatsdatum-Element muss vorhanden sein');
-    });
+    assert.throws(() => excelToXML(rows, 'directDebit', 'pain.008.001.08'), /nicht lesbar/);
+  });
+
+  it('fehlendes Mandatsdatum wird zum heutigen Datum', () => {
+    const rows = [{
+      Name: 'Anna Schmidt', IBAN: 'DE75512108001245126199', BIC: 'SOLADEST600',
+      Betrag: 25, Verwendungszweck: 'Beitrag', Mandatsreferenz: 'M-001',
+    }];
+    const xml = excelToXML(rows, 'directDebit', 'pain.008.001.08');
+    assert.ok(xml.includes(`<DtOfSgntr>${SEPA.toIsoDate(new Date())}</DtOfSgntr>`), 'Heutiges Datum erwartet');
   });
 
   it('Lastschrift-Vorlage funktioniert mit pain.008.001.02 (Legacy)', () => {
@@ -2527,4 +2536,167 @@ describe('Sammelbuchung (BtchBookg)', () => {
       assertSchemaValid(buildXml(fmt, true), fmt);
     });
   }
+});
+
+// -------------------------------------------------------------------------
+// Datumsangaben ohne Zeitzonen-Versatz
+//
+// Kundenmeldung 11/2026: Ein Mandatsdatum 06.11.2026 aus Excel stand als
+// 2026-11-05 in der Datei. SheetJS lieferte mit cellDates lokale Mitternacht,
+// toISOString() machte daraus in Deutschland den Vortag. Der Fehler zeigt sich
+// nur oestlich von UTC und nur mit echten Excel-Dateien – die uebrigen Tests
+// liefen mit Text-Daten und blieben gruen.
+// -------------------------------------------------------------------------
+
+describe('Datumsangaben: SEPA.toIsoDate', () => {
+  const cases = [
+    // Excel-Seriennummern
+    [46332, '2026-11-06', 'Seriennummer'],
+    [46332.75, '2026-11-06', 'Seriennummer mit Uhrzeit'],
+    [18264, '1950-01-01', 'untere Grenze'],
+    [73050, '2099-12-31', 'obere Grenze'],
+    // Text in deutscher Schreibweise: Tag zuerst, auch wenn der Tag <= 12 ist
+    ['06.11.2026', '2026-11-06', 'TT.MM.JJJJ'],
+    ['04.03.2026', '2026-03-04', 'Tag und Monat nicht vertauscht'],
+    ['25.11.2026', '2026-11-25', 'Tag > 12'],
+    ['6.11.2026', '2026-11-06', 'ohne fuehrende Null'],
+    ['06.11.26', '2026-11-06', 'zweistelliges Jahr'],
+    ['06.11.2026 00:00', '2026-11-06', 'mit Uhrzeit'],
+    [' 06.11.2026 ', '2026-11-06', 'mit Leerzeichen'],
+    // Text in ISO-Schreibweise, so exportiert der Generator selbst
+    ['2026-11-06', '2026-11-06', 'JJJJ-MM-TT'],
+    ['2026-11-06T00:00:00', '2026-11-06', 'mit Uhrzeit'],
+    // Keine Angabe
+    ['', '', 'leerer Text'],
+    ['   ', '', 'nur Leerzeichen'],
+    [null, '', 'null'],
+    [undefined, '', 'undefined'],
+    // Nicht lesbar: lieber melden als raten
+    ['31.02.2026', null, 'Tag gibt es nicht'],
+    ['2026-13-01', null, 'Monat gibt es nicht'],
+    ['06/11/2026', null, 'Schraegstrich: Tag und Monat waeren geraten'],
+    ['Januar', null, 'Freitext'],
+    [12345, null, 'Zahl, die kein Datum sein kann'],
+    [20261106, null, 'JJJJMMTT als Zahl'],
+    [NaN, null, 'NaN'],
+    [new Date('kaputt'), null, 'ungueltiges Date-Objekt'],
+  ];
+
+  for (const [input, expected, label] of cases) {
+    it(`${label}: ${String(input)} → ${expected === '' ? 'leer' : expected}`, () => {
+      assert.strictEqual(SEPA.toIsoDate(input), expected);
+    });
+  }
+
+  it('rechnet Seriennummern im 1904-Datumssystem um', () => {
+    assert.strictEqual(SEPA.toIsoDate(44870, true), '2026-11-06');
+  });
+
+  it('das Ergebnis ist idempotent', () => {
+    assert.strictEqual(SEPA.toIsoDate(SEPA.toIsoDate('06.11.2026')), '2026-11-06');
+  });
+});
+
+describe('Datumsangaben: echte Excel-Dateien in verschiedenen Zeitzonen', () => {
+  // Laeuft je Zeitzone in einem eigenen Prozess: von der Datei ueber SheetJS bis
+  // zur XML, mit denselben Leseoptionen wie der Generator (siehe Quelltext-Test unten).
+  const script = `
+    const XLSX = require(${JSON.stringify(path.join(__dirname, '../vendor/xlsx-0.18.5.full.min.js'))});
+    const SEPA = require(${JSON.stringify(path.join(__dirname, '../sepa.min.js'))});
+    const serial = (y, m, d) => Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 864e5);
+    const dateCell = v => ({ t: 'n', v, z: 'dd.mm.yyyy' });
+
+    function datesInXml(bookType, date1904) {
+      const shift = date1904 ? 1462 : 0;
+      const ws = XLSX.utils.aoa_to_sheet([['Name', 'Mandatsdatum'], ['Winter', 0], ['Sommer', 0], ['Text', '04.03.2026']]);
+      ws.B2 = dateCell(serial(2026, 11, 6) - shift);
+      ws.B3 = dateCell(serial(2025, 6, 15) - shift);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Zahlungen');
+      if (date1904) wb.Workbook = { WBProps: { date1904: true } };
+
+      const read = XLSX.read(XLSX.write(wb, { type: 'buffer', bookType }), { type: 'buffer' });
+      const is1904 = Boolean(read.Workbook && read.Workbook.WBProps && read.Workbook.WBProps.date1904);
+      const rows = XLSX.utils.sheet_to_json(read.Sheets[read.SheetNames[0]]);
+
+      const doc = new SEPA.Document('pain.008.001.02');
+      doc.grpHdr.id = 'MSG-1';
+      doc.grpHdr.created = new Date();
+      doc.grpHdr.initiatorName = 'Test';
+      const info = doc.createPaymentInfo();
+      doc.addPaymentInfo(info);
+      info.collectionDate = new Date('2026-11-06');
+      info.creditorName = 'Test';
+      info.creditorIBAN = 'DE89370400440532013000';
+      info.creditorBIC = 'COBADEFFXXX';
+      info.creditorId = 'DE98ZZZ09999999999';
+      info.sequenceType = 'RCUR';
+      info.localInstrumentation = 'CORE';
+      for (const r of rows) {
+        const t = info.createTransaction();
+        t.debtorName = r.Name;
+        t.debtorIBAN = 'DE75512108001245126199';
+        t.debtorBIC = 'SOLADEST600';
+        t.amount = 1;
+        t.mandateId = 'M-1';
+        t.end2endId = 'M-1';
+        t.remittanceInfo = 'Test';
+        t.mandateSignatureDate = new Date(SEPA.toIsoDate(r.Mandatsdatum, is1904));
+        info.addTransaction(t);
+      }
+      const xml = doc.toString();
+      return {
+        collection: xml.match(/<ReqdColltnDt>([^<]+)/)[1],
+        signatures: [...xml.matchAll(/<DtOfSgntr>([^<]+)/g)].map(m => m[1]),
+        is1904,
+      };
+    }
+
+    const localMidnight = SEPA.toIsoDate(new Date(2026, 10, 6));
+    console.log(JSON.stringify({
+      localMidnight,
+      xlsx: datesInXml('xlsx', false),
+      xls: datesInXml('biff8', false),
+      xlsx1904: datesInXml('xlsx', true),
+    }));
+  `;
+
+  const EXPECTED = ['2026-11-06', '2025-06-15', '2026-03-04'];
+
+  for (const TZ of ['Europe/Berlin', 'Europe/Vienna', 'UTC', 'America/New_York', 'Asia/Tokyo', 'Pacific/Auckland']) {
+    it(`${TZ}: Mandatsdatum und Fälligkeit bleiben auf dem Tag aus der Datei`, () => {
+      const out = execFileSync(process.execPath, ['-e', script], {
+        env: { ...process.env, TZ },
+        encoding: 'utf8',
+      });
+      const result = JSON.parse(out);
+
+      assert.strictEqual(result.localMidnight, '2026-11-06', 'Date zaehlt mit seinem lokalen Kalendertag');
+      assert.deepStrictEqual(result.xlsx.signatures, EXPECTED, '.xlsx');
+      assert.deepStrictEqual(result.xls.signatures, EXPECTED, '.xls');
+      assert.strictEqual(result.xlsx1904.is1904, true, 'Die Testdatei muss das 1904-System nutzen');
+      assert.deepStrictEqual(result.xlsx1904.signatures, EXPECTED, '1904-Datumssystem');
+      assert.strictEqual(result.xlsx.collection, '2026-11-06');
+    });
+  }
+});
+
+describe('Datumsangaben: Quelltext des Generators', () => {
+  // Der Generator ist Browser-Code und laeuft hier nicht direkt; diese Muster
+  // haben den Fehler verursacht und duerfen nicht zurueckkommen.
+  const source = readFileSync(path.join(__dirname, '../sepa-generator.js'), 'utf8');
+  const code = source.replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, '');
+
+  it('liest Excel ohne cellDates', () => {
+    assert.doesNotMatch(code, /cellDates/);
+  });
+
+  it('bildet kein Tagesdatum per toISOString', () => {
+    assert.doesNotMatch(code, /toISOString/);
+  });
+
+  it('wandelt Datumsangaben nicht mit new Date(...) um', () => {
+    assert.doesNotMatch(code, /new Date\(t\.mandateSignatureDate\)/);
+    assert.doesNotMatch(code, /new Date\(executionDateInput\.value\)/);
+  });
 });

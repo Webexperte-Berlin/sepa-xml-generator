@@ -98,6 +98,9 @@ document.addEventListener('DOMContentLoaded', function() {
     const manualRemittance = document.getElementById('manualRemittance');
     /** Mandatsreferenz (Lastschrift) oder Referenz (Ueberweisung) */
     const manualReference = document.getElementById('manualReference');
+    /** Manuelles Eingabefeld: Mandatsdatum (nur Lastschrift) */
+    const manualMandateDate = document.getElementById('manualMandateDate');
+    const manualMandateDateField = document.getElementById('manualMandateDateField');
     /** Label fuer das Referenzfeld (aendert sich je nach Zahlungsart) */
     const manualReferenceLabel = document.getElementById('manualReferenceLabel');
     /** Button: Einzelne Zahlung zur Liste hinzufuegen */
@@ -456,6 +459,7 @@ document.addEventListener('DOMContentLoaded', function() {
             manualReference.placeholder = 'z. B. RE-2026-001';
             manualReference.removeAttribute('required');
         }
+        manualMandateDateField.style.display = type === 'directDebit' ? '' : 'none';
 
         // Pain-Format-Dropdown mit passenden Optionen befuellen
         updatePainFormatOptions(type);
@@ -481,9 +485,8 @@ document.addEventListener('DOMContentLoaded', function() {
         const name = (isDD ? creditorNameInput : debtorNameInput).value.trim();
         const iban = (isDD ? creditorIBANInput : debtorIBANInput).value.replace(/\s/g, '').toUpperCase();
         const ibanOk = SEPA.validateIBAN(iban);
-        const today = new Date().toISOString().split('T')[0];
 
-        fileSummary.name.textContent = `${today}_SEPA_${typeName}.xml`;
+        fileSummary.name.textContent = `${localToday()}_SEPA_${typeName}.xml`;
         fileSummary.type.textContent = isDD ? 'Lastschrift einziehen' : 'Überweisung senden';
         fileSummary.account.textContent = name || 'noch nicht angegeben';
         fileSummary.format.textContent = SEPA.isAustrianFormat(painFormatSelect.value)
@@ -844,14 +847,17 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
 
-        const selectedDate = new Date(dateValue);
+        // Beide Daten als lokale Mitternacht: new Date('JJJJ-MM-TT') waere UTC
+        // und liess "morgen" in Deutschland als "in 2 Tagen" erscheinen.
+        const selectedDate = new Date(dateValue + 'T00:00:00');
         const today = new Date();
         today.setHours(0, 0, 0, 0);  // Nur Datum vergleichen, ohne Uhrzeit
 
         if (selectedDate >= today) {
             input.classList.remove('invalid');
             input.classList.add('valid');
-            const daysDiff = Math.ceil((selectedDate - today) / (1000 * 60 * 60 * 24));
+            // round statt ceil: Die Zeitumstellung macht einen Tag 23 oder 25 Stunden lang.
+            const daysDiff = Math.round((selectedDate - today) / (1000 * 60 * 60 * 24));
             showValidationMessage(input, daysDiff === 0 ? 'Heute' : `In ${daysDiff} Tag${daysDiff !== 1 ? 'en' : ''}`, 'success');
         } else {
             input.classList.remove('valid');
@@ -981,8 +987,8 @@ document.addEventListener('DOMContentLoaded', function() {
             amount: parseFloat(manualAmount.value),
             remittanceInfo: manualRemittance.value.trim(),
             mandateId: manualReference.value.trim() || '',
-            // Mandats-Unterschriftsdatum: Heutiges Datum als Standard
-            mandateSignatureDate: new Date().toISOString().split('T')[0]
+            // Leer: Beim Erstellen der Datei gilt das heutige Datum, mit Hinweis.
+            mandateSignatureDate: manualMandateDate.value
         };
 
         // Zur Transaktionsliste hinzufuegen
@@ -995,6 +1001,7 @@ document.addEventListener('DOMContentLoaded', function() {
         manualAmount.value = '';
         manualRemittance.value = '';
         manualReference.value = '';
+        manualMandateDate.value = '';
 
         // Validierungsstatus und -nachrichten zuruecksetzen
         [manualName, manualIBAN, manualBIC, manualAmount, manualRemittance, manualReference].forEach(field => {
@@ -1034,13 +1041,14 @@ document.addEventListener('DOMContentLoaded', function() {
         hideError();
 
         try {
-            // Excel-Datei als ArrayBuffer lesen und mit XLSX parsen
-            // cellDates:true → Excel-Datumsseriennummern werden zu JS Date-Objekten,
-            // damit new Date(...) sie korrekt verarbeitet (ohne diese Option würde
-            // z.B. 45658 als Millisekunden seit 1970 interpretiert).
+            // Excel-Datei als ArrayBuffer lesen und mit XLSX parsen.
+            // Bewusst ohne cellDates: SheetJS liefert damit Date-Objekte auf lokaler
+            // Mitternacht, die toISOString() in Deutschland auf den Vortag verschiebt.
+            // Datumszellen bleiben so Seriennummern, die SEPA.toIsoDate() umrechnet.
             const xlsx = await ensureXlsx();
             const data = await file.arrayBuffer();
-            const workbook = xlsx.read(data, { type: 'array', cellDates: true });
+            const workbook = xlsx.read(data, { type: 'array' });
+            const date1904 = Boolean(workbook.Workbook && workbook.Workbook.WBProps && workbook.Workbook.WBProps.date1904);
             const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
             const rows = xlsx.utils.sheet_to_json(firstSheet);
 
@@ -1087,8 +1095,11 @@ document.addEventListener('DOMContentLoaded', function() {
                     // Lastschrift: Mandatsinformationen aus zusaetzlichen Spalten lesen
                     if (currentPaymentType === 'directDebit') {
                         transaction.mandateId = cellToString(getCell(norm, ['mandatsreferenz', 'mandateid']));
-                        // Rohwert beibehalten (Date-Objekt oder String) – new Date(...) verarbeitet beides.
-                        transaction.mandateSignatureDate = getCell(norm, ['mandatsdatum', 'mandatedate']) || '';
+                        // Nicht lesbare Werte bleiben stehen: Die Vorschau zeigt sie,
+                        // und beim Erstellen der Datei meldet die Pruefung die Zeile.
+                        const rawDate = getCell(norm, ['mandatsdatum', 'mandatedate']);
+                        const iso = SEPA.toIsoDate(rawDate, date1904);
+                        transaction.mandateSignatureDate = iso === null ? rawDate : iso;
                     } else {
                         // Ueberweisung: Referenz aus optionaler Spalte lesen
                         transaction.mandateId = cellToString(getCell(norm, ['referenz', 'reference']));
@@ -1171,12 +1182,17 @@ document.addEventListener('DOMContentLoaded', function() {
         // mit Referenz darunter – so passt die Liste ohne seitliches Scrollen.
         // Frueher fehlte bei Ueberweisungen die Referenzzelle, und die Spalten
         // rutschten gegenueber dem Tabellenkopf um eine nach links.
-        const refLabel = currentPaymentType === 'directDebit' ? 'Mandatsreferenz' : 'Referenz';
+        const isDD = currentPaymentType === 'directDebit';
+        const refLabel = isDD ? 'Mandatsreferenz' : 'Referenz';
         previewBody.innerHTML = '';
         currentTransactions.forEach((t, index) => {
             const row = document.createElement('tr');
-            const ref = t.mandateId
-                ? `<span class="cell-sub">${refLabel}: ${escapeHtml(t.mandateId)}</span>`
+            // Das Mandatsdatum steht auch hier, damit es vor dem Download prüfbar ist.
+            const refParts = [];
+            if (t.mandateId) refParts.push(`${refLabel}: ${t.mandateId}`);
+            if (isDD) refParts.push(`Mandatsdatum: ${mandateDateLabel(t.mandateSignatureDate)}`);
+            const ref = refParts.length
+                ? `<span class="cell-sub">${escapeHtml(refParts.join(' · '))}</span>`
                 : '';
             row.innerHTML = `
                 <td class="num">${index + 1}</td>
@@ -1264,19 +1280,25 @@ document.addEventListener('DOMContentLoaded', function() {
             // Einzugsdatum liegen: ein Mandat muss vor dem Einzug unterschrieben
             // sein. Sonst lehnt die Bank die Datei ab mit "ungültiger Wert beim
             // Element DtOfSgntr". Wir fangen das ab, bevor die Datei entsteht.
-            const collInput = executionDateInput.value ? new Date(executionDateInput.value) : null;
-            const collDate = (collInput && !isNaN(collInput.getTime())) ? collInput : new Date();
-            const collStr = collDate.toISOString().substr(0, 10);
-            const badDates = [];
+            //
+            // Ein nicht lesbares Datum stoppt ebenfalls: Das Unterschriftsdatum ist
+            // eine Angabe zum Mandat und darf nicht still ersetzt werden. "Nr." ist
+            // die Nummer in der Liste "Ihre Zahlungen".
+            const collStr = SEPA.toIsoDate(executionDateInput.value) || localToday();
+            const unreadableDates = [];
+            const lateDates = [];
             currentTransactions.forEach((t, i) => {
-                if (!t.mandateSignatureDate) return;              // ohne Angabe => Fallback heute (unkritisch)
-                const d = new Date(t.mandateSignatureDate);
-                if (isNaN(d.getTime())) return;                   // ungültiges Datum => Lib-Fallback greift
-                const sigStr = d.toISOString().substr(0, 10);
-                if (sigStr > collStr) badDates.push(`Zeile ${i + 1} (${t.name || 'ohne Namen'}): ${sigStr}`);
+                const row = `Nr. ${i + 1} (${t.name || 'ohne Namen'})`;
+                const sigStr = SEPA.toIsoDate(t.mandateSignatureDate);
+                if (sigStr === null) unreadableDates.push(`${row}: „${t.mandateSignatureDate}“`);
+                else if (sigStr > collStr) lateDates.push(`${row}: ${germanDate(sigStr)}`);
             });
-            if (badDates.length) {
-                showError(`Das Mandatsdatum (Unterschriftsdatum) darf nicht nach dem Ausführungs-/Fälligkeitsdatum (${collStr}) liegen – ein SEPA-Mandat muss vor dem Einzug unterschrieben sein. Bitte korrigieren Sie folgende Zeilen (Spalte „Mandatsdatum"): ${badDates.join('; ')}`);
+            if (unreadableDates.length) {
+                showError(`Das Mandatsdatum ist nicht lesbar. Bitte als Datum oder im Format TT.MM.JJJJ eintragen: ${summarizeRows(unreadableDates)}`);
+                return;
+            }
+            if (lateDates.length) {
+                showError(`Das Mandatsdatum (Unterschriftsdatum) darf nicht nach dem Fälligkeitsdatum (${germanDate(collStr)}) liegen – ein SEPA-Mandat muss vor dem Einzug unterschrieben sein. Bitte korrigieren Sie die Spalte „Mandatsdatum“: ${summarizeRows(lateDates)}`);
                 return;
             }
         } else {
@@ -1315,8 +1337,7 @@ document.addEventListener('DOMContentLoaded', function() {
             // pain-Format, damit die Lib-Validierung robust ist – egal ob sie
             // collectionDate (Lastschrift) oder requestedExecutionDate
             // (Ueberweisung) prueft. Verhindert "invalid date null".
-            const inputDate = executionDateInput.value ? new Date(executionDateInput.value) : null;
-            const executionDate = (inputDate && !isNaN(inputDate.getTime())) ? inputDate : new Date();
+            const executionDate = new Date(SEPA.toIsoDate(executionDateInput.value) || localToday());
             info.collectionDate = executionDate;
             info.requestedExecutionDate = executionDate;
 
@@ -1353,9 +1374,9 @@ document.addEventListener('DOMContentLoaded', function() {
                     // Wert ab ("Datei enthaelt folgenden invaliden Wert: ").
                     transaction.end2endId = sepaId(t.mandateId, 35) || 'NOTPROVIDED';
 
-                    // Mandats-Unterschriftsdatum: Aus Eingabe oder Fallback auf heute
-                    const d = t.mandateSignatureDate ? new Date(t.mandateSignatureDate) : new Date();
-                    transaction.mandateSignatureDate = isNaN(d.getTime()) ? new Date() : d;
+                    // Mandats-Unterschriftsdatum: Aus Eingabe oder heute (Hinweis nach
+                    // dem Download). Nicht lesbare Werte hat die Pruefung oben gestoppt.
+                    transaction.mandateSignatureDate = new Date(SEPA.toIsoDate(t.mandateSignatureDate) || localToday());
 
                     transaction.remittanceInfo = sepaText(t.remittanceInfo, 140, painFormat);  // Verwendungszweck
 
@@ -1406,9 +1427,8 @@ document.addEventListener('DOMContentLoaded', function() {
             a.href = url;
 
             // Dateiname: YYYY-MM-DD_SEPA_Lastschrift.xml bzw. _Überweisung.xml
-            const date = new Date().toISOString().split('T')[0];
             const type = isDirectDebit ? 'Lastschrift' : 'Überweisung';
-            a.download = `${date}_SEPA_${type}.xml`;
+            a.download = `${localToday()}_SEPA_${type}.xml`;
 
             // Unsichtbaren Link erstellen, klicken und aufraeuamen
             document.body.appendChild(a);
@@ -1444,6 +1464,22 @@ document.addEventListener('DOMContentLoaded', function() {
                     ? 'Referenzen erlauben auch in Österreich keine Umlaute.'
                     : 'Das ist gewollt – viele Banken lehnen Umlaute ab.';
                 showSuccess(`${reason}: ${examples}${more}. ${why}`, 'info');
+            }
+
+            // Das Mandatsdatum wird leicht mit der Faelligkeit verwechselt. Was in
+            // der Datei anders steht als erwartet, soll hier auffallen, nicht erst
+            // beim Nachsehen in der XML.
+            if (isDirectDebit) {
+                const today = localToday();
+                const payments = n => `${n} Zahlung${n === 1 ? '' : 'en'}`;
+                const withoutDate = currentTransactions.filter(t => !t.mandateSignatureDate).length;
+                const futureDate = currentTransactions.filter(t => SEPA.toIsoDate(t.mandateSignatureDate) > today).length;
+                if (withoutDate) {
+                    showSuccess(`Bei ${payments(withoutDate)} fehlt das Mandatsdatum, in der Datei steht dafür das heutige Datum (${germanDate(today)}). Tragen Sie das Datum der Unterschrift unter „Mandatsdatum“ ein, wenn es davon abweicht, und erstellen Sie die Datei neu.`, 'info');
+                }
+                if (futureDate) {
+                    showSuccess(`Bei ${payments(futureDate)} liegt das Mandatsdatum in der Zukunft. Unter „Mandatsdatum“ gehört das Datum der Unterschrift hin, nicht die Fälligkeit.`, 'info');
+                }
             }
 
         } catch (error) {
@@ -1583,9 +1619,8 @@ document.addEventListener('DOMContentLoaded', function() {
      * @returns {string}
      */
     function listFileBase() {
-        const date = new Date().toISOString().split('T')[0];
         const type = currentPaymentType === 'directDebit' ? 'Lastschrift' : 'Überweisung';
-        return `${date}_SEPA_${type}_Einzelposten`;
+        return `${localToday()}_SEPA_${type}_Einzelposten`;
     }
 
     /**
@@ -1828,7 +1863,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
-        a.download = `sepa-config-${new Date().toISOString().split('T')[0]}.json`;
+        a.download = `sepa-config-${localToday()}.json`;
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
@@ -2079,17 +2114,57 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     /**
-     * Datum als JJJJ-MM-TT, so wie die Library es in die XML schreibt
-     * (toISOString) – damit Excel-Export und Datei dasselbe Datum zeigen.
-     * Leere oder ungueltige Werte bleiben unveraendert.
+     * Datum als JJJJ-MM-TT, so wie es in der XML steht – damit Excel-Export
+     * und Datei dasselbe Datum zeigen. Nicht lesbare Werte bleiben unveraendert.
      *
-     * @param {Date|string} value - Datum aus Excel-Import oder Eingabe
+     * @param {*} value - Datum aus Excel-Import oder Eingabe
      * @returns {string}
      */
     function isoDate(value) {
-        if (!value) return '';
-        const d = new Date(value);
-        return isNaN(d.getTime()) ? String(value) : d.toISOString().substr(0, 10);
+        const iso = SEPA.toIsoDate(value);
+        return iso === null ? String(value) : iso;
+    }
+
+    /**
+     * Das heutige Datum auf dem Geraet des Nutzers. toISOString() waere UTC
+     * und zeigte in Deutschland bis 1 bzw. 2 Uhr nachts noch den Vortag.
+     *
+     * @returns {string} JJJJ-MM-TT
+     */
+    function localToday() {
+        return SEPA.toIsoDate(new Date());
+    }
+
+    /**
+     * @param {string} iso - Datum als JJJJ-MM-TT
+     * @returns {string} z.B. "06.11.2026"
+     */
+    function germanDate(iso) {
+        return iso.split('-').reverse().join('.');
+    }
+
+    /**
+     * Anzeige des Mandatsdatums in der Zahlungsliste.
+     *
+     * @param {*} value - Mandatsdatum einer Zahlung
+     * @returns {string}
+     */
+    function mandateDateLabel(value) {
+        const iso = SEPA.toIsoDate(value);
+        if (iso === null) return `„${value}“ nicht lesbar`;
+        return iso ? germanDate(iso) : 'nicht angegeben';
+    }
+
+    /**
+     * Kuerzt eine Zeilenliste fuer Fehlermeldungen: Wenn eine ganze Spalte nicht
+     * passt, waeren sonst alle 200 Zeilen in der Meldung aufgezaehlt.
+     *
+     * @param {string[]} rows - Beschreibung der betroffenen Zeilen
+     * @returns {string}
+     */
+    function summarizeRows(rows) {
+        const shown = rows.slice(0, 5).join('; ');
+        return rows.length > 5 ? `${shown} und ${rows.length - 5} weitere.` : `${shown}.`;
     }
 
     /**

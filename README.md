@@ -124,6 +124,11 @@ kein `//` (EPC-Regel; das PSA-Schema prueft sie per Muster).
 
 Die Spaltenbezeichnungen werden flexibel erkannt (deutsch/englisch, gross/klein).
 
+Das Mandatsdatum ist das Datum der Unterschrift, nicht die Faelligkeit. Es darf
+eine Excel-Datumszelle oder Text (`TT.MM.JJJJ`, `JJJJ-MM-TT`) sein und landet
+tagesgenau in der Datei. Fehlt es, steht das heutige Datum in der Datei und der
+Generator weist darauf hin; nicht lesbare Werte stoppt er mit einer Meldung.
+
 **Per manueller Eingabe:**
 - Formular ausfuellen und "Zahlung hinzufuegen" klicken
 - Beliebig viele Transaktionen nacheinander hinzufuegen
