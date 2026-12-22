@@ -42,6 +42,8 @@ sepa-xml-generator/
 ├── sepa-generator.js     # Anwendungslogik (Event-Handling, Validierung, XML-Erzeugung)
 ├── sepa.min.js           # SEPA-Bibliothek (XML-Dokumentstruktur, ISO 20022 Standard)
 ├── blz-bic.js            # BLZ->BIC-Tabelle der Bundesbank
+├── excel-mapping.js      # Excel-Import: Bereich und Spalten erkennen, Betraege lesen
+├── zahlungen.js          # IBAN-Pruefung, Verwendungszweck fuer alle, Bank-Datei lesen und abgleichen
 ├── style.css             # Gestaltung (responsive, ohne Framework)
 ├── fonts/                # Source Sans 3 und Atkinson Hyperlegible Mono (SIL OFL), selbst gehostet
 ├── vendor/               # SheetJS 0.18.5, wird erst bei Bedarf nachgeladen
@@ -53,7 +55,9 @@ sepa-xml-generator/
 │   ├── fetch-xsd.mjs     # Schemata fuer die Tests laden
 │   └── build-blz-bic.mjs # BLZ->BIC-Tabelle erzeugen
 ├── tests/
-│   ├── sepa.test.js      # Automatisierte Tests (305 Tests)
+│   ├── sepa.test.js      # Automatisierte Tests
+│   ├── excel-mapping.test.js # Bereich, Spaltenzuordnung, Vor-/Nachname, Betraege, IBAN-Filter
+│   ├── zahlungen.test.js # IBAN-Pruefung, Sammel-Verwendungszweck, Bank-Datei, Abgleich
 │   ├── build.test.js     # Paket, Offline-Version, FAQ-Abgleich (20 Tests)
 │   └── xsd/              # ISO-Schemata, psa/ = Profile fuer Oesterreich
 └── README.md             # Diese Datei
