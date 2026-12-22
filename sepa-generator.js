@@ -484,7 +484,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const isDD = currentPaymentType === 'directDebit';
         const typeName = isDD ? 'Lastschrift' : 'Überweisung';
         const name = (isDD ? creditorNameInput : debtorNameInput).value.trim();
-        const iban = (isDD ? creditorIBANInput : debtorIBANInput).value.replace(/\s/g, '').toUpperCase();
+        const iban = Zahlungen.cleanIban((isDD ? creditorIBANInput : debtorIBANInput).value);
         const ibanOk = SEPA.validateIBAN(iban);
 
         fileSummary.name.textContent = `${localToday()}_SEPA_${typeName}.xml`;
@@ -983,7 +983,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Transaktions-Objekt erstellen
         const transaction = {
             name: manualName.value.trim(),
-            iban: manualIBAN.value.replace(/\s/g, '').toUpperCase(),
+            iban: Zahlungen.cleanIban(manualIBAN.value),
             bic: manualBIC.value.trim().toUpperCase() || '',
             amount: parseFloat(manualAmount.value),
             remittanceInfo: manualRemittance.value.trim(),
@@ -1730,6 +1730,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const totalAmount = currentTransactions.reduce((sum, t) => sum + t.amount, 0);
         const count = currentTransactions.length;
         summary.textContent = `${count} Zahlung${count === 1 ? '' : 'en'}, zusammen ${formatCurrency(totalAmount)}`;
+        renderIbanSummary();
 
         // Tabellenzeilen erstellen: Name mit IBAN darunter, Verwendungszweck
         // mit Referenz darunter – so passt die Liste ohne seitliches Scrollen.
@@ -1749,11 +1750,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 : '';
             row.innerHTML = `
                 <td class="num">${index + 1}</td>
-                <td><span class="cell-main">${escapeHtml(t.name)}</span><span class="cell-sub code">${escapeHtml(formatIban(t.iban))}</span></td>
+                <td><span class="cell-main">${escapeHtml(t.name)}</span><span class="cell-sub code">${escapeHtml(formatIban(t.iban))}</span>${ibanStateHtml(t.iban)}</td>
                 <td><span class="cell-main">${escapeHtml(t.remittanceInfo)}</span>${ref}</td>
                 <td class="num">${formatCurrency(t.amount)}</td>
-                <td class="action"><button type="button" class="btn-remove" onclick="removeTransaction(${index})" aria-label="Zahlung ${index + 1} entfernen">Entfernen</button></td>
+                <td class="action"><button type="button" class="btn-remove btn-edit" data-edit="${index}" aria-label="Zahlung ${index + 1} bearbeiten">Bearbeiten</button><button type="button" class="btn-remove" onclick="removeTransaction(${index})" aria-label="Zahlung ${index + 1} entfernen">Entfernen</button></td>
             `;
+            if (!Zahlungen.ibanStatus(t.iban).valid) row.classList.add('row--invalid');
             previewBody.appendChild(row);
         });
     }
@@ -1768,6 +1770,187 @@ document.addEventListener('DOMContentLoaded', function() {
         currentTransactions.splice(index, 1);
         updatePreview();
     };
+
+    // ============================================================
+    // Zahlungsliste: IBAN-Pruefung, Bearbeiten, Verwendungszweck fuer alle
+    // ============================================================
+
+    const ibanSummary = document.getElementById('ibanSummary');
+    const bulkRemittance = document.getElementById('bulkRemittance');
+    const bulkOnlyEmpty = document.getElementById('bulkOnlyEmpty');
+    const bulkApply = document.getElementById('bulkApply');
+    const bulkUndo = document.getElementById('bulkUndo');
+
+    /** Stand vor dem letzten "Bei allen eintragen" (fuer Rueckgaengig) */
+    let bulkUndoList = null;
+
+    /** Zeigt ueber der Liste, ob alle IBANs gueltig sind */
+    function renderIbanSummary() {
+        const bad = currentTransactions
+            .map((t, i) => ({ nr: i + 1, status: Zahlungen.ibanStatus(t.iban) }))
+            .filter(x => !x.status.valid);
+        const count = currentTransactions.length;
+        ibanSummary.classList.toggle('iban-summary--bad', bad.length > 0);
+        if (bad.length === 0) {
+            ibanSummary.textContent = count === 1
+                ? 'Die IBAN ist gültig.'
+                : `Alle ${count} IBANs sind gültig.`;
+            return;
+        }
+        const nrs = bad.slice(0, 10).map(x => x.nr).join(', ') + (bad.length > 10 ? ' …' : '');
+        ibanSummary.textContent =
+            `${bad.length} von ${count} IBANs ${bad.length === 1 ? 'ist' : 'sind'} ungültig (Nr. ${nrs}). ` +
+            'Korrigieren Sie sie mit „Bearbeiten“, bevor Sie die Datei erstellen.';
+    }
+
+    /** IBAN-Status als kleine Zeile unter der IBAN */
+    function ibanStateHtml(iban) {
+        const status = Zahlungen.ibanStatus(iban);
+        return status.valid
+            ? '<span class="iban-state iban-state--ok">✓ IBAN gültig</span>'
+            : `<span class="iban-state iban-state--bad">✗ IBAN ungültig: ${escapeHtml(status.reason)}</span>`;
+    }
+
+    // Knoepfe in der Liste: Bearbeiten
+    previewBody.addEventListener('click', e => {
+        const btn = e.target.closest('button[data-edit]');
+        if (btn) openEditDialog(Number(btn.dataset.edit));
+    });
+
+    bulkApply.addEventListener('click', () => {
+        const text = bulkRemittance.value.trim();
+        if (!text && !bulkOnlyEmpty.checked &&
+            !confirm('Das Feld ist leer. Wirklich den Verwendungszweck bei allen Zahlungen löschen?')) {
+            return;
+        }
+        const before = currentTransactions.map(t => ({ ...t }));
+        const { list, changed } = Zahlungen.setRemittanceForAll(currentTransactions, text, bulkOnlyEmpty.checked);
+        if (changed === 0) {
+            showSuccess('Keine Zahlung geändert.', 'info');
+            return;
+        }
+        const tooLong = list.filter(t => t.remittanceInfo.length > 140).length;
+        currentTransactions = list;
+        bulkUndoList = before;
+        bulkUndo.hidden = false;
+        updatePreview();
+        showSuccess(`Verwendungszweck bei ${changed} Zahlung${changed === 1 ? '' : 'en'} eingetragen.` +
+            (tooLong ? ` Achtung: ${tooLong} sind länger als 140 Zeichen.` : ''), tooLong ? 'info' : undefined);
+    });
+
+    bulkUndo.addEventListener('click', () => {
+        if (!bulkUndoList) return;
+        currentTransactions = bulkUndoList;
+        bulkUndoList = null;
+        bulkUndo.hidden = true;
+        updatePreview();
+        showSuccess('Verwendungszwecke wiederhergestellt.');
+    });
+
+    // ---------- Bearbeiten ----------
+
+    const editDialog = document.getElementById('editDialog');
+    const editEls = {
+        form: document.getElementById('editForm'),
+        step: document.getElementById('editStep'),
+        name: document.getElementById('editName'),
+        iban: document.getElementById('editIban'),
+        ibanState: document.getElementById('editIbanState'),
+        amount: document.getElementById('editAmount'),
+        bic: document.getElementById('editBic'),
+        remittance: document.getElementById('editRemittance'),
+        reference: document.getElementById('editReference'),
+        referenceLabel: document.getElementById('editReferenceLabel'),
+        mandateDateField: document.getElementById('editMandateDateField'),
+        mandateDate: document.getElementById('editMandateDate'),
+        mandateDateHint: document.getElementById('editMandateDateHint'),
+        error: document.getElementById('editError')
+    };
+    let editIndex = -1;
+
+    function openEditDialog(index) {
+        const t = currentTransactions[index];
+        if (!t) return;
+        editIndex = index;
+        const isDD = currentPaymentType === 'directDebit';
+        editEls.step.textContent = `Zahlung ${index + 1} von ${currentTransactions.length}`;
+        editEls.name.value = t.name || '';
+        editEls.iban.value = t.iban || '';
+        editEls.amount.value = Number.isFinite(t.amount) && t.amount
+            ? t.amount.toFixed(2).replace('.', ',')
+            : '';
+        editEls.bic.value = t.bic || '';
+        editEls.remittance.value = t.remittanceInfo || '';
+        editEls.reference.value = t.mandateId || '';
+        editEls.referenceLabel.innerHTML = isDD
+            ? 'Mandatsreferenz'
+            : 'Referenz <span class="optional">optional</span>';
+        editEls.mandateDateField.hidden = !isDD;
+        const date = isDD ? t.mandateSignatureDate : '';
+        const iso = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '';
+        editEls.mandateDate.value = iso;
+        editEls.mandateDateHint.textContent = !isDD ? ''
+            : (date && !iso ? `Bisheriger Wert „${date}“ ist kein lesbares Datum.` : 'Leer: In der Datei steht das heutige Datum.');
+        editEls.error.hidden = true;
+        updateEditIbanState();
+        editDialog.showModal();
+        editEls.name.focus();
+    }
+
+    function updateEditIbanState() {
+        const status = Zahlungen.ibanStatus(editEls.iban.value);
+        editEls.ibanState.className = `iban-state ${status.valid ? 'iban-state--ok' : 'iban-state--bad'}`;
+        editEls.ibanState.textContent = status.valid ? '✓ IBAN gültig' : `✗ ${status.reason}`;
+    }
+    editEls.iban.addEventListener('input', updateEditIbanState);
+
+    function editError(message, input) {
+        editEls.error.textContent = message;
+        editEls.error.hidden = false;
+        if (input) input.focus();
+    }
+
+    editEls.form.addEventListener('submit', e => {
+        e.preventDefault();
+        const t = currentTransactions[editIndex];
+        if (!t) return;
+        const isDD = currentPaymentType === 'directDebit';
+
+        const name = editEls.name.value.trim();
+        if (!name) return editError('Bitte einen Namen eingeben.', editEls.name);
+        const amount = ExcelMapping.parseAmount(editEls.amount.value);
+        if (!Number.isFinite(amount) || amount < 0.01 || amount > 999999999.99) {
+            return editError('Der Betrag muss zwischen 0,01 und 999.999.999,99 Euro liegen, z. B. 45,00.', editEls.amount);
+        }
+        const bic = editEls.bic.value.replace(/\s/g, '').toUpperCase();
+        if (bic && !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(bic)) {
+            return editError('Ein BIC hat 8 oder 11 Zeichen, z. B. COBADEFFXXX. Er darf auch leer bleiben.', editEls.bic);
+        }
+        const reference = editEls.reference.value.trim();
+        if (isDD && !reference) return editError('Bei Lastschriften ist die Mandatsreferenz Pflicht.', editEls.reference);
+
+        const updated = {
+            ...t,
+            name,
+            iban: Zahlungen.cleanIban(editEls.iban.value),
+            bic,
+            amount: Math.round(amount * 100) / 100,
+            remittanceInfo: editEls.remittance.value.trim(),
+            mandateId: reference
+        };
+        if (isDD) updated.mandateSignatureDate = editEls.mandateDate.value || '';
+        currentTransactions[editIndex] = updated;
+        editDialog.close();
+        updatePreview();
+        const status = Zahlungen.ibanStatus(updated.iban);
+        showSuccess(status.valid
+            ? `Zahlung ${editIndex + 1} gespeichert.`
+            : `Zahlung ${editIndex + 1} gespeichert. Die IBAN ist noch ungültig: ${status.reason}.`,
+            status.valid ? undefined : 'info');
+    });
+
+    document.getElementById('editCancel').addEventListener('click', () => editDialog.close());
+    document.getElementById('editClose').addEventListener('click', () => editDialog.close());
 
     // ============================================================
     // SEPA-XML-Generierung und Download
@@ -1903,7 +2086,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (isDirectDebit) {
                 // --- Lastschrift-Konfiguration ---
                 info.creditorName = sepaText(creditorNameInput.value, 70, painFormat);
-                info.creditorIBAN = creditorIBANInput.value.replace(/\s/g, '').toUpperCase();
+                info.creditorIBAN = Zahlungen.cleanIban(creditorIBANInput.value);
                 // BIC aus Eingabe oder – falls leer – aus der IBAN ableiten (siehe deriveBIC).
                 info.creditorBIC = creditorBICInput.value
                     ? creditorBICInput.value.trim().toUpperCase()
@@ -1938,7 +2121,7 @@ document.addEventListener('DOMContentLoaded', function() {
             } else {
                 // --- Ueberweisungs-Konfiguration ---
                 info.debtorName = sepaText(debtorNameInput.value, 70, painFormat);
-                info.debtorIBAN = debtorIBANInput.value.replace(/\s/g, '').toUpperCase();
+                info.debtorIBAN = Zahlungen.cleanIban(debtorIBANInput.value);
                 // BIC aus Eingabe oder – falls leer – aus der IBAN ableiten (siehe deriveBIC).
                 info.debtorBIC = debtorBICInput.value
                     ? debtorBICInput.value.trim().toUpperCase()
@@ -2136,7 +2319,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function paymentListFacts() {
         const isDD = currentPaymentType === 'directDebit';
         const name = (isDD ? creditorNameInput : debtorNameInput).value.trim();
-        const iban = (isDD ? creditorIBANInput : debtorIBANInput).value.replace(/\s/g, '').toUpperCase();
+        const iban = Zahlungen.cleanIban((isDD ? creditorIBANInput : debtorIBANInput).value);
         const date = executionDateInput.value
             ? new Date(executionDateInput.value + 'T00:00:00')
             : new Date();
@@ -2535,7 +2718,7 @@ document.addEventListener('DOMContentLoaded', function() {
      * @returns {string} Abgeleiteter BIC (8 oder 11 Zeichen) oder ''
      */
     function deriveBIC(iban) {
-        const clean = String(iban || '').replace(/\s/g, '').toUpperCase();
+        const clean = Zahlungen.cleanIban(iban);
         // Nur deutsche IBANs (DE + 2 Pruefziffern + 8 BLZ + 10 Konto = 22 Zeichen)
         if (!/^DE\d{20}$/.test(clean)) return '';
         const table = (typeof window !== 'undefined' && window.SEPA_BLZ_BIC) || {};
@@ -2658,12 +2841,13 @@ document.addEventListener('DOMContentLoaded', function() {
      * @returns {string} HTML-sicherer Text
      */
     /**
-     * Gruppiert eine IBAN in Vierergruppen (Anzeige in der Vorschau).
-     * @param {string} iban - IBAN ohne Leerzeichen
-     * @returns {string} z.B. "DE89 3704 0044 0532 0130 00"
+     * Anzeige einer IBAN: ohne Leerzeichen, genau so, wie sie in die
+     * XML-Datei geschrieben wird (frueher in Vierergruppen).
+     * @param {string} iban
+     * @returns {string} z.B. "DE89370400440532013000"
      */
     function formatIban(iban) {
-        return String(iban || '').replace(/(.{4})(?=.)/g, '$1 ');
+        return Zahlungen.cleanIban(iban);
     }
 
     /**

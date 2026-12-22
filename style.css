@@ -1870,6 +1870,110 @@ td.is-bad {
     }
 }
 
+/* ---------- Zahlungsliste: IBAN-Pruefung und Werkzeuge ---------- */
+
+.iban-summary {
+    margin: 0 0 14px;
+    padding: 10px 14px;
+    border-left: 4px solid var(--green);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: var(--green-tint);
+    font-size: 0.97rem;
+    font-weight: 500;
+}
+
+.iban-summary--bad {
+    border-left-color: var(--red);
+    background: var(--red-tint);
+}
+
+.iban-state {
+    display: block;
+    margin: 2px 0 0;
+    font-family: var(--font);
+    letter-spacing: 0;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.iban-state--ok {
+    color: var(--green);
+}
+
+.iban-state--bad {
+    color: var(--red);
+}
+
+tr.row--invalid td {
+    background: #FFF7F6;
+}
+
+td.action {
+    white-space: nowrap;
+}
+
+.btn-edit {
+    margin-right: 14px;
+}
+
+.btn-edit:hover {
+    color: var(--blue);
+}
+
+.payments__tools {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+}
+
+.tool {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.tool .field input {
+    background: var(--paper);
+}
+
+.tool__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 18px;
+    margin-top: auto;
+}
+
+.tool__buttons [hidden] {
+    display: none;
+}
+
+/* Bearbeiten-Dialog */
+.import--compact {
+    width: min(760px, calc(100vw - 32px));
+    height: auto;
+    max-height: calc(100vh - 32px);
+}
+
+.edit__fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.edit__fields .field[hidden] {
+    display: none;
+}
+
+@media (max-width: 640px) {
+    .edit__fields {
+        grid-template-columns: 1fr;
+    }
+}
+
 @media print {
     @page {
         size: A4;

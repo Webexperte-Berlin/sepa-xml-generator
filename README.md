@@ -14,6 +14,8 @@ Kostenloser, datenschutzfreundlicher SEPA-XML Generator fuer Lastschriften (pain
 - **Excel-Upload** - Transaktionen per Excel-Datei (.xlsx/.xls) importieren; nach dem Hochladen Bereich markieren und Spalten zuordnen, Zeilen ohne IBAN auf Wunsch auslassen
 - **Name aus Vor- und Nachname** - beim Excel-Import zwei Spalten zu einem Namen zusammensetzen ("Max Mustermann" oder "Mustermann, Max")
 - **Manuelle Eingabe** - Transaktionen einzeln hinzufuegen
+- **Liste bearbeiten** - jede Zahlung vor dem Export aendern; jede IBAN wird angezeigt als gueltig/ungueltig (Land, Laenge, Pruefziffer), IBANs werden einheitlich ohne Leerzeichen gespeichert
+- **Verwendungszweck fuer alle** - einen Text bei allen Zahlungen (oder nur bei leeren) eintragen, Platzhalter `{name}`, rueckgaengig machbar
 - **Einzelpostenliste** - Zahlungen mit Summe drucken, als PDF oder als Excel-Datei sichern (wieder einlesbar)
 - **Sammel- oder Einzelbuchung** - Buchungswunsch an die Bank (BtchBookg), Voreinstellung Einzelbuchung
 - **Konfiguration speichern/laden** - Bankdaten als JSON-Datei sichern

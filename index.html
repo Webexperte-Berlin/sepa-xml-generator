@@ -435,6 +435,22 @@
                             <h3>Ihre Zahlungen</h3>
                             <p id="summary" class="payments__summary"></p>
                         </div>
+                        <p id="ibanSummary" class="iban-summary" aria-live="polite"></p>
+
+                        <div class="payments__tools">
+                            <div class="tool">
+                                <div class="field">
+                                    <label for="bulkRemittance">Verwendungszweck für alle Zahlungen</label>
+                                    <input type="text" id="bulkRemittance" maxlength="140" placeholder="z. B. Mitgliedsbeitrag 2027">
+                                    <p class="field__hint">Mit <span class="code">{name}</span> setzen Sie den Namen der jeweiligen Zahlung ein.</p>
+                                </div>
+                                <label class="import__check"><input type="checkbox" id="bulkOnlyEmpty"> nur bei Zahlungen ohne Verwendungszweck</label>
+                                <div class="tool__buttons">
+                                    <button type="button" id="bulkApply" class="btn btn--small">Bei allen eintragen</button>
+                                    <button type="button" id="bulkUndo" class="btn btn--quiet" hidden>Rückgängig</button>
+                                </div>
+                            </div>
+                        </div>
                         <div class="table-scroll" tabindex="0" role="region" aria-label="Liste der Zahlungen">
                             <table id="previewTable">
                                 <thead>
@@ -760,6 +776,57 @@
                     <button type="button" class="btn" id="importBack" hidden>Zurück</button>
                     <button type="button" class="btn import__next" id="importNext">Weiter zur Spaltenzuordnung</button>
                 </div>
+            </footer>
+        </form>
+    </dialog>
+
+    <dialog id="editDialog" class="import import--compact" aria-labelledby="editTitle">
+        <form method="dialog" class="import__frame" id="editForm" novalidate>
+            <header class="import__head">
+                <div>
+                    <p class="import__step" id="editStep">Zahlung bearbeiten</p>
+                    <h2 id="editTitle">Angaben ändern</h2>
+                </div>
+                <button type="button" class="import__close" id="editClose" aria-label="Bearbeiten abbrechen">×</button>
+            </header>
+            <div class="import__body">
+                <div class="fields edit__fields">
+                    <div class="field field--wide">
+                        <label for="editName">Name</label>
+                        <input type="text" id="editName" maxlength="70">
+                    </div>
+                    <div class="field field--wide">
+                        <label for="editIban">IBAN</label>
+                        <input type="text" id="editIban" class="code" autocapitalize="characters" spellcheck="false" maxlength="42">
+                        <p class="iban-state" id="editIbanState" aria-live="polite"></p>
+                    </div>
+                    <div class="field">
+                        <label for="editAmount">Betrag in Euro</label>
+                        <input type="text" id="editAmount" class="code" inputmode="decimal" placeholder="45,00">
+                    </div>
+                    <div class="field">
+                        <label for="editBic">BIC <span class="optional">optional</span></label>
+                        <input type="text" id="editBic" class="code" autocapitalize="characters" spellcheck="false" maxlength="11">
+                    </div>
+                    <div class="field field--wide">
+                        <label for="editRemittance">Verwendungszweck</label>
+                        <input type="text" id="editRemittance" maxlength="140">
+                    </div>
+                    <div class="field">
+                        <label for="editReference" id="editReferenceLabel">Mandatsreferenz</label>
+                        <input type="text" id="editReference" class="code" maxlength="35">
+                    </div>
+                    <div class="field" id="editMandateDateField">
+                        <label for="editMandateDate">Mandatsdatum <span class="optional">optional</span></label>
+                        <input type="date" id="editMandateDate">
+                        <p class="field__hint" id="editMandateDateHint"></p>
+                    </div>
+                </div>
+            </div>
+            <p class="import__error" id="editError" role="alert" hidden></p>
+            <footer class="import__foot">
+                <button type="button" class="btn btn--quiet" id="editCancel">Abbrechen</button>
+                <button type="submit" class="btn import__next" id="editSave">Speichern</button>
             </footer>
         </form>
     </dialog>
