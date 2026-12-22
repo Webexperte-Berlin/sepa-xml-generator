@@ -1953,6 +1953,351 @@ document.addEventListener('DOMContentLoaded', function() {
     document.getElementById('editClose').addEventListener('click', () => editDialog.close());
 
     // ============================================================
+    // Abgleich mit der SEPA-Datei der Bank
+    // ============================================================
+    //
+    // Ihre Liste (meist aus Excel) und die SEPA-Datei vom letzten Einzug
+    // werden ueber die IBAN zugeordnet. Unterschiede werden hervorgehoben.
+    // Je Eintrag waehlt man eine ganze Version (Kopfzeile) oder einzelne
+    // Angaben von der einen oder anderen Seite (Klick auf den Wert). Der
+    // BIC wird nicht verglichen. Eintraege nur in der Liste bzw. nur in der Bank-Datei
+    // stehen in eigenen Tabellen und werden per Haekchen uebernommen.
+
+    const bankFile = document.getElementById('bankFile');
+    const mergeDialog = document.getElementById('mergeDialog');
+    const mergeBody = document.getElementById('mergeBody');
+    const mergeResult = document.getElementById('mergeResult');
+    let mergeState = null;
+
+    document.getElementById('bankCompareBtn').addEventListener('click', () => bankFile.click());
+
+    // Mehrere Dateien sind erlaubt: Ein Einzug kann auf mehrere Dateien
+    // aufgeteilt gewesen sein. Ihre Eintraege werden zusammengefuehrt.
+    bankFile.addEventListener('change', () => {
+        const files = Array.from(bankFile.files);
+        bankFile.value = '';
+        handleBankFiles(files);
+    });
+
+    // Dateien auch per Drag & Drop auf den Abgleich-Kasten
+    const bankTool = document.getElementById('bankCompareBtn').closest('.tool');
+    bankTool.addEventListener('dragover', e => {
+        e.preventDefault();
+        bankTool.classList.add('is-dragover');
+    });
+    bankTool.addEventListener('dragleave', e => {
+        if (!bankTool.contains(e.relatedTarget)) bankTool.classList.remove('is-dragover');
+    });
+    bankTool.addEventListener('drop', e => {
+        e.preventDefault();
+        bankTool.classList.remove('is-dragover');
+        handleBankFiles(Array.from(e.dataTransfer.files));
+    });
+
+    /** Liest eine oder mehrere Bank-Dateien und oeffnet den Abgleich */
+    async function handleBankFiles(files) {
+        if (files.length === 0) return;
+        hideError();
+        let current = '';
+        try {
+            const read = [];
+            for (const file of files) {
+                current = file.name;
+                const text = await file.text();
+                read.push({ name: file.name, text, parsed: Zahlungen.parseBankXml(text, DOMParser) });
+            }
+            current = '';
+            const combined = Zahlungen.combineBankFiles(read, compareNormalize);
+            if (combined.kind !== currentPaymentType) {
+                const was = combined.kind === 'directDebit' ? 'Lastschriften' : 'Überweisungen';
+                const is = currentPaymentType === 'directDebit' ? 'Lastschrift' : 'Überweisung';
+                throw new Error(`Die Datei${files.length === 1 ? '' : 'en'} enthält ${was}, eingestellt ist ${is}. Bitte die passende Datei wählen.`);
+            }
+            if (combined.entries.length === 0) throw new Error('Die Dateien enthalten keine Zahlungen.');
+            openMergeDialog(combined);
+        } catch (error) {
+            showError(`Die Bank-Datei${current ? ` „${current}“` : ''} konnte nicht gelesen werden: ${error.message}`);
+            console.error(error);
+        }
+    }
+
+    /** Vergleich wie die Bank: nach SEPA-Zeichenumwandlung (Müller = Mueller) */
+    function compareNormalize(value) {
+        const s = value === null || value === undefined ? '' : String(value);
+        return SEPA.toSepaText(s, 1000).replace(/\s+/g, ' ').trim().toLowerCase();
+    }
+
+    function openMergeDialog(combined) {
+        const list = currentTransactions.map(t => ({ ...t }));
+        const cmp = Zahlungen.compareByIban(list, combined.entries, currentPaymentType, compareNormalize);
+        mergeState = {
+            list, bank: combined.entries, cmp, multiple: combined.files.length > 1,
+            fields: Zahlungen.COMPARE_FIELDS[currentPaymentType],
+            // Je Angabe die gewaehlte Seite; Vorgabe: Ihre Liste ist die neuere Quelle
+            choices: cmp.matched.map(pair => Object.fromEntries(pair.diffs.map(k => [k, 'excel']))),
+            takeListOnly: new Set(cmp.excelOnly.map(x => x.index)),
+            takeBankOnly: new Set()
+        };
+        const n = combined.entries.length;
+        document.getElementById('mergeFile').textContent =
+            `${combined.files.join(', ')} · ${combined.formats.join(', ')} · ${n} Zahlung${n === 1 ? '' : 'en'}` +
+            (combined.files.length > 1 ? ` aus ${combined.files.length} Dateien` : '') +
+            (combined.skipped.length ? ` · doppelt gewählt und übersprungen: ${combined.skipped.join(', ')}` : '') +
+            (combined.duplicatesRemoved ? ` · ${combined.duplicatesRemoved} doppelte${combined.duplicatesRemoved === 1 ? 'r' : ''} Eintr${combined.duplicatesRemoved === 1 ? 'ag' : 'äge'} entfernt` : '');
+        renderMerge();
+        mergeDialog.showModal();
+        mergeBody.scrollTop = 0;
+    }
+
+    function closeMergeDialog() {
+        if (mergeDialog.open) mergeDialog.close();
+        mergeState = null;
+        mergeBody.innerHTML = '';
+    }
+
+    /** Anzeigetext einer Angabe */
+    function mergeValueText(key, value) {
+        if (value === null || value === undefined || String(value).trim() === '') return '';
+        if (key === 'amount') return formatCurrency(Number(value) || 0);
+        if (key === 'mandateSignatureDate') {
+            return /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? germanDate(String(value)) : String(value);
+        }
+        return String(value);
+    }
+
+    /** Wert mit hervorgehobenem Unterschied; side = 'a' (Liste) oder 'b' (Bank) */
+    function markedValue(key, own, other, side) {
+        const text = mergeValueText(key, own);
+        if (!text) return '<span class="merge__empty">leer</span>';
+        const otherText = mergeValueText(key, other);
+        if (key === 'amount' || key === 'mandateSignatureDate' || !otherText) {
+            return `<mark>${escapeAttr(text)}</mark>`;
+        }
+        const d = side === 'a' ? Zahlungen.diffParts(text, otherText) : Zahlungen.diffParts(otherText, text);
+        const middle = side === 'a' ? d.a : d.b;
+        return escapeAttr(d.prefix) + (middle ? `<mark>${escapeAttr(middle)}</mark>` : '<span class="merge__gap" title="hier fehlt Text"></span>') + escapeAttr(d.suffix);
+    }
+
+    function renderMerge() {
+        const s = mergeState;
+        const { matched, excelOnly, bankOnly, duplicateIbans } = s.cmp;
+        const withDiffs = matched.map((pair, i) => ({ pair, i })).filter(x => x.pair.diffs.length);
+        const same = matched.length - withDiffs.length;
+        const label = key => (s.fields.find(f => f.key === key) || {}).label || key;
+
+        const parts = [];
+        parts.push(`<p class="merge__summary">
+            <span><strong>${matched.length}</strong> IBAN${matched.length === 1 ? '' : 's'} in beiden Dateien,
+            davon <strong>${withDiffs.length}</strong> mit Unterschieden</span>
+            <span><strong>${excelOnly.length}</strong> nur in Ihrer Liste</span>
+            <span><strong>${bankOnly.length}</strong> nur in der Bank-Datei</span></p>`);
+        if (duplicateIbans.length) {
+            parts.push(`<p class="merge__note">Mehrfach vorkommende IBAN${duplicateIbans.length === 1 ? '' : 's'} (${duplicateIbans.map(escapeAttr).join(', ')}): Die Einträge wurden in ihrer Reihenfolge zugeordnet. Bitte prüfen.</p>`);
+        }
+
+        // 1. Unterschiede
+        parts.push(`<section class="merge__section" aria-labelledby="mergeH1">
+            <div class="merge__section-head">
+                <h3 id="mergeH1">Unterschiede bei gleicher IBAN <span class="merge__count">${withDiffs.length}</span></h3>
+                ${withDiffs.length ? `<div class="merge__bulk">
+                    <button type="button" class="btn btn--small" data-all="excel">Überall Ihre Liste</button>
+                    <button type="button" class="btn btn--small" data-all="bank">Überall Bank-Datei</button>
+                </div>` : ''}
+            </div>
+            <p class="merge__hint">${withDiffs.length
+                ? 'Unterschiede sind gelb markiert. In der Kopfzeile wählen Sie die ganze Version eines Eintrags; mit einem Klick auf einen einzelnen Wert übernehmen Sie nur diese Angabe von der jeweiligen Seite.'
+                : 'Keine Unterschiede.'}${same ? ` ${same} Eintr${same === 1 ? 'ag stimmt' : 'äge stimmen'} überein und ${same === 1 ? 'bleibt' : 'bleiben'} unverändert.` : ''}</p>`);
+        withDiffs.forEach(({ pair, i }) => {
+            const choice = s.choices[i];
+            const side = Zahlungen.choiceSide(choice);
+            const cell = (key, value, other, which) => {
+                const id = `m${i}_${key}_${which}`;
+                const chosen = choice[key] === which;
+                return `<td class="merge__opt${chosen ? ' is-chosen' : ''}" data-side="${which}" data-key="${key}">
+                <label class="merge__field" for="${id}"><input type="radio" id="${id}" name="m${i}_${key}" value="${which}" data-pair="${i}" data-key="${key}"${chosen ? ' checked' : ''} aria-label="${label(key)} aus ${which === 'excel' ? 'Ihrer Liste' : 'der Bank-Datei'}">
+                <span class="merge__val">${markedValue(key, value, other, which === 'excel' ? 'a' : 'b')}</span></label></td>`;
+            };
+            const rows = pair.diffs.map(key =>
+                `<tr><th scope="row">${label(key)}</th>${cell(key, pair.excel[key], pair.bank[key], 'excel')}${cell(key, pair.bank[key], pair.excel[key], 'bank')}</tr>`).join('');
+            const head = (which, title) => `<th scope="col" class="merge__opt merge__col${side === which ? ' is-chosen' : ''}" data-side="${which}">
+                <label class="merge__choose"><input type="radio" name="m${i}" value="${which}" data-entry="${i}"${side === which ? ' checked' : ''}> ${title}</label></th>`;
+            parts.push(`<article class="merge__item" data-item="${i}">
+                <header class="merge__item-head">
+                    <div><strong>${escapeAttr(pair.excel.name || pair.bank.name || '–')}</strong>
+                    <span class="code merge__iban">${escapeAttr(Zahlungen.cleanIban(pair.excel.iban))}</span>
+                    <span class="merge__rows">Liste Nr. ${pair.excelIndex + 1} · ${pair.diffs.length} Unterschied${pair.diffs.length === 1 ? '' : 'e'}${s.multiple ? ` · Bank: ${escapeAttr(pair.bank.source)}` : ''}</span></div>
+                    <span class="merge__mixed" ${side === 'mixed' ? '' : 'hidden'}>gemischt: einzelne Angaben aus beiden Seiten</span>
+                </header>
+                <div class="table-scroll"><table class="merge__table">
+                    <thead><tr><th scope="col">Angabe</th>${head('excel', 'Ihre Liste – ganzer Eintrag')}${head('bank', 'Bank-Datei – ganzer Eintrag')}</tr></thead>
+                    <tbody>${rows}</tbody>
+                </table></div>
+            </article>`);
+        });
+        parts.push('</section>');
+
+        // 2. + 3. Nur auf einer Seite
+        const onlyTable = (id, title, hint, items, set, kind) => {
+            const showSource = kind === 'bank' && s.multiple;
+            const all = items.length > 0 && items.every(x => set.has(x.index));
+            const rows = items.map(({ index, entry }) => `<tr class="${set.has(index) ? '' : 'is-off'}">
+                <td><input type="checkbox" data-take="${kind}" data-index="${index}"${set.has(index) ? ' checked' : ''} aria-label="${escapeAttr(entry.name || entry.iban)} übernehmen"></td>
+                <td>${escapeAttr(entry.name || '')}</td>
+                <td class="code">${escapeAttr(Zahlungen.cleanIban(entry.iban))}<br>${ibanStateHtml(entry.iban)}</td>
+                <td class="num">${formatCurrency(entry.amount || 0)}</td>
+                <td>${escapeAttr(entry.remittanceInfo || '')}</td>
+                <td class="code">${escapeAttr(entry.mandateId || '')}</td>
+                ${showSource ? `<td>${escapeAttr(entry.source || '')}</td>` : ''}
+            </tr>`).join('');
+            return `<section class="merge__section" aria-labelledby="${id}">
+                <div class="merge__section-head"><h3 id="${id}">${title} <span class="merge__count">${items.length}</span></h3></div>
+                <p class="merge__hint">${hint}</p>
+                ${items.length ? `<div class="table-scroll"><table class="merge__only">
+                    <thead><tr>
+                        <th scope="col"><input type="checkbox" data-take-all="${kind}"${all ? ' checked' : ''} aria-label="Alle übernehmen"></th>
+                        <th scope="col">Name</th><th scope="col">IBAN</th><th scope="col" class="num">Betrag</th>
+                        <th scope="col">Verwendungszweck</th><th scope="col">${currentPaymentType === 'directDebit' ? 'Mandatsreferenz' : 'Referenz'}</th>
+                        ${showSource ? '<th scope="col">Datei</th>' : ''}
+                    </tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+            </section>`;
+        };
+        parts.push(onlyTable('mergeH2', 'Neu in Ihrer Liste',
+            excelOnly.length ? 'Diese IBANs standen nicht in der Bank-Datei. Angehakte Einträge bleiben in der Liste.' : 'Keine neuen Einträge.',
+            excelOnly, s.takeListOnly, 'list'));
+        parts.push(onlyTable('mergeH3', 'Nur in der Bank-Datei',
+            bankOnly.length ? 'Diese IBANs fehlen in Ihrer Liste, z. B. ausgetretene Mitglieder oder vergessene Einträge. Angehakte Einträge werden ergänzt.' : 'Alle Einträge der Bank-Datei sind in Ihrer Liste.',
+            bankOnly, s.takeBankOnly, 'bank'));
+
+        mergeBody.innerHTML = parts.join('');
+        updateMergeResult();
+    }
+
+    /** Ergebnis des Abgleichs in Reihenfolge der Liste, Bank-Ergaenzungen am Ende */
+    function mergedList() {
+        const s = mergeState;
+        const byList = new Map(s.cmp.matched.map((pair, i) => [pair.excelIndex, i]));
+        const result = [];
+        let changed = 0;
+        s.list.forEach((entry, index) => {
+            if (byList.has(index)) {
+                const i = byList.get(index);
+                const pair = s.cmp.matched[i];
+                if (Object.values(s.choices[i]).includes('bank')) changed++;
+                result.push(Zahlungen.mergeFields(pair, s.choices[i]));
+            } else if (s.takeListOnly.has(index)) {
+                result.push(entry);
+            }
+        });
+        s.cmp.bankOnly.forEach(({ index, entry }) => {
+            if (s.takeBankOnly.has(index)) {
+                const { source, ...clean } = entry;
+                result.push(clean);
+            }
+        });
+        return { result, changed, added: s.takeBankOnly.size, dropped: s.cmp.excelOnly.length - s.takeListOnly.size };
+    }
+
+    function updateMergeResult() {
+        const { result } = mergedList();
+        const total = result.reduce((sum, t) => sum + (t.amount || 0), 0);
+        mergeResult.textContent = `Ergebnis: ${result.length} Zahlung${result.length === 1 ? '' : 'en'}, ${formatCurrency(total)}`;
+    }
+
+    /** Version eines Eintrags waehlen und die gewaehlte Spalte hervorheben */
+    /** Ganze Version eines Eintrags waehlen: alle Angaben von einer Seite */
+    function setChoice(i, side) {
+        const choice = mergeState.choices[i];
+        Object.keys(choice).forEach(key => { choice[key] = side; });
+        refreshMergeItem(i);
+    }
+
+    /** Eine einzelne Angabe von einer Seite uebernehmen */
+    function setFieldChoice(i, key, side) {
+        mergeState.choices[i][key] = side;
+        refreshMergeItem(i);
+    }
+
+    /** Radios, Hervorhebung und "gemischt"-Hinweis eines Eintrags nachziehen */
+    function refreshMergeItem(i) {
+        const choice = mergeState.choices[i];
+        const side = Zahlungen.choiceSide(choice);
+        const item = mergeBody.querySelector(`[data-item="${i}"]`);
+        if (!item) return;
+        item.querySelectorAll('td.merge__opt').forEach(cell => {
+            const chosen = choice[cell.dataset.key] === cell.dataset.side;
+            cell.classList.toggle('is-chosen', chosen);
+            cell.querySelector('input').checked = chosen;
+        });
+        item.querySelectorAll('th.merge__col').forEach(th => {
+            const chosen = th.dataset.side === side;
+            th.classList.toggle('is-chosen', chosen);
+            th.querySelector('input').checked = chosen;
+        });
+        item.querySelector('.merge__mixed').hidden = side !== 'mixed';
+    }
+
+    mergeBody.addEventListener('change', e => {
+        if (!mergeState) return;
+        const el = e.target;
+        if (el.dataset.entry !== undefined) {
+            setChoice(Number(el.dataset.entry), el.value);
+        } else if (el.dataset.pair !== undefined) {
+            setFieldChoice(Number(el.dataset.pair), el.dataset.key, el.value);
+        } else if (el.dataset.take) {
+            const set = el.dataset.take === 'list' ? mergeState.takeListOnly : mergeState.takeBankOnly;
+            const index = Number(el.dataset.index);
+            if (el.checked) set.add(index); else set.delete(index);
+            el.closest('tr').classList.toggle('is-off', !el.checked);
+            const table = el.closest('table');
+            table.querySelector('[data-take-all]').checked =
+                Array.from(table.querySelectorAll('[data-take]')).every(c => c.checked);
+        } else if (el.dataset.takeAll) {
+            el.closest('table').querySelectorAll('[data-take]').forEach(c => {
+                if (c.checked !== el.checked) {
+                    c.checked = el.checked;
+                    c.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            });
+        }
+        updateMergeResult();
+    });
+
+    mergeBody.addEventListener('click', e => {
+        if (!mergeState) return;
+        const allBtn = e.target.closest('button[data-all]');
+        if (!allBtn) return;
+        mergeState.cmp.matched.forEach((pair, i) => setChoice(i, allBtn.dataset.all));
+        updateMergeResult();
+    });
+
+    document.getElementById('mergeApply').addEventListener('click', () => {
+        if (!mergeState) return;
+        const { result, changed, added, dropped } = mergedList();
+        if (result.length === 0) {
+            alert('Das Ergebnis enthält keine Zahlung. Bitte mindestens einen Eintrag übernehmen.');
+            return;
+        }
+        currentTransactions = result;
+        bulkUndoList = null;
+        bulkUndo.hidden = true;
+        closeMergeDialog();
+        updatePreview();
+        const info = [];
+        if (changed) info.push(`${changed} mit Angaben aus der Bank-Datei`);
+        if (added) info.push(`${added} aus der Bank-Datei ergänzt`);
+        if (dropped) info.push(`${dropped} neue nicht übernommen`);
+        showSuccess(`Abgleich übernommen: ${result.length} Zahlung${result.length === 1 ? '' : 'en'}` +
+            (info.length ? ` (${info.join(', ')}).` : '.'), info.length ? 'info' : undefined);
+    });
+
+    document.getElementById('mergeCancel').addEventListener('click', closeMergeDialog);
+    document.getElementById('mergeClose').addEventListener('click', closeMergeDialog);
+    mergeDialog.addEventListener('cancel', e => {
+        e.preventDefault();
+        closeMergeDialog();
+    });
+
+    // ============================================================
     // SEPA-XML-Generierung und Download
     // ============================================================
 

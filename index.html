@@ -450,6 +450,14 @@
                                     <button type="button" id="bulkUndo" class="btn btn--quiet" hidden>Rückgängig</button>
                                 </div>
                             </div>
+                            <div class="tool">
+                                <p class="tool__title">Abgleich mit der Bank</p>
+                                <p class="tool__text">Laden Sie die SEPA-Datei vom letzten Einzug (pain.008, pain.001 oder camt). War er aufgeteilt, wählen Sie alle Dateien gleichzeitig aus (Strg bzw. ⌘ gedrückt halten) oder ziehen Sie sie hierher. Doppelte Einträge werden entfernt, Einträge mit gleicher IBAN verglichen.</p>
+                                <div class="tool__buttons">
+                                    <button type="button" id="bankCompareBtn" class="btn btn--small">SEPA-Datei(en) der Bank abgleichen</button>
+                                </div>
+                                <input type="file" id="bankFile" accept=".xml,application/xml,text/xml" multiple hidden>
+                            </div>
                         </div>
                         <div class="table-scroll" tabindex="0" role="region" aria-label="Liste der Zahlungen">
                             <table id="previewTable">
@@ -829,6 +837,27 @@
                 <button type="submit" class="btn import__next" id="editSave">Speichern</button>
             </footer>
         </form>
+    </dialog>
+
+    <dialog id="mergeDialog" class="import" aria-labelledby="mergeTitle">
+        <div class="import__frame">
+            <header class="import__head">
+                <div>
+                    <p class="import__step">Abgleich über die IBAN</p>
+                    <h2 id="mergeTitle">Ihre Liste mit der Bank-Datei abgleichen</h2>
+                    <p class="import__file" id="mergeFile"></p>
+                </div>
+                <button type="button" class="import__close" id="mergeClose" aria-label="Abgleich abbrechen">×</button>
+            </header>
+            <div class="import__body merge" id="mergeBody"></div>
+            <footer class="import__foot">
+                <button type="button" class="btn btn--quiet" id="mergeCancel">Abbrechen</button>
+                <div class="import__nav">
+                    <p class="merge__result" id="mergeResult" aria-live="polite"></p>
+                    <button type="button" class="btn import__next" id="mergeApply">Ergebnis übernehmen</button>
+                </div>
+            </footer>
+        </div>
     </dialog>
 
     <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>

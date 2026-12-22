@@ -16,6 +16,7 @@ Kostenloser, datenschutzfreundlicher SEPA-XML Generator fuer Lastschriften (pain
 - **Manuelle Eingabe** - Transaktionen einzeln hinzufuegen
 - **Liste bearbeiten** - jede Zahlung vor dem Export aendern; jede IBAN wird angezeigt als gueltig/ungueltig (Land, Laenge, Pruefziffer), IBANs werden einheitlich ohne Leerzeichen gespeichert
 - **Verwendungszweck fuer alle** - einen Text bei allen Zahlungen (oder nur bei leeren) eintragen, Platzhalter `{name}`, rueckgaengig machbar
+- **Abgleich mit der Bank** - SEPA-Datei(en) vom letzten Einzug (pain.008, pain.001, camt.052/053/054) einlesen, auch mehrere Dateien gleichzeitig (Mehrfachauswahl oder Drag & Drop); doppelte Eintraege werden entfernt; Zuordnung ueber die IBAN, Unterschiede hervorgehoben, je Eintrag die ganze Version waehlen (Ihre Liste oder Bank-Datei) oder einzelne Angaben von der einen oder anderen Seite uebernehmen (BIC wird nicht verglichen); eigene Tabellen fuer Eintraege nur in der Liste bzw. nur in der Bank-Datei
 - **Einzelpostenliste** - Zahlungen mit Summe drucken, als PDF oder als Excel-Datei sichern (wieder einlesbar)
 - **Sammel- oder Einzelbuchung** - Buchungswunsch an die Bank (BtchBookg), Voreinstellung Einzelbuchung
 - **Konfiguration speichern/laden** - Bankdaten als JSON-Datei sichern

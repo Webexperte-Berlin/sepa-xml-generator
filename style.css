@@ -1941,6 +1941,24 @@ td.action {
     background: var(--paper);
 }
 
+.tool.is-dragover {
+    border-color: var(--blue);
+    background: var(--blue-tint);
+    box-shadow: var(--focus);
+}
+
+.tool__title {
+    margin: 0;
+    font-weight: 650;
+    font-size: 0.97rem;
+}
+
+.tool__text {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.95rem;
+}
+
 .tool__buttons {
     display: flex;
     flex-wrap: wrap;
@@ -1966,6 +1984,203 @@ td.action {
 
 .edit__fields .field[hidden] {
     display: none;
+}
+
+/* Abgleich mit der Bank-Datei */
+.merge {
+    gap: 6px;
+}
+
+.merge__summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 26px;
+    margin: 0 0 6px;
+    font-size: 1rem;
+}
+
+.merge__note {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    background: #FFF4D6;
+    font-size: 0.95rem;
+}
+
+.merge__section {
+    margin-top: 20px;
+}
+
+.merge__section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+.merge__section-head h3 {
+    font-size: 1.15rem;
+}
+
+.merge__count {
+    display: inline-block;
+    min-width: 1.8em;
+    margin-left: 6px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--blue-tint);
+    color: var(--blue);
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+.merge__bulk {
+    display: flex;
+    gap: 8px;
+}
+
+.merge__hint {
+    margin: 6px 0 12px;
+    color: var(--ink-muted);
+    font-size: 0.97rem;
+}
+
+.merge__item {
+    margin-bottom: 14px;
+}
+
+.merge__item-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin-bottom: 6px;
+}
+
+.merge__item-head strong {
+    margin-right: 10px;
+}
+
+.merge__iban {
+    margin-right: 10px;
+    font-size: 0.92rem;
+}
+
+.merge__rows {
+    color: var(--ink-muted);
+    font-size: 0.9rem;
+}
+
+.merge__table th:first-child {
+    width: 16%;
+}
+
+.merge__opt {
+    width: 42%;
+    border-left: 3px solid transparent;
+}
+
+.merge__opt label {
+    display: block;
+    cursor: pointer;
+}
+
+th.merge__opt.is-chosen,
+td.merge__opt.is-chosen {
+    border-left-color: var(--blue);
+    background: var(--blue-tint);
+}
+
+th.merge__opt.is-chosen {
+    color: var(--blue);
+}
+
+.merge__field {
+    display: flex !important;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.merge__field input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 3px;
+    accent-color: var(--blue);
+}
+
+.merge__mixed {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: #FFF4D6;
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.merge__mixed[hidden] {
+    display: none;
+}
+
+.merge__choose {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 8px;
+}
+
+.merge__choose input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--blue);
+}
+
+.merge__val {
+    word-break: break-word;
+}
+
+.merge mark {
+    padding: 0 2px;
+    border-radius: 3px;
+    background: #FFE08A;
+    color: var(--ink);
+}
+
+.merge__gap {
+    display: inline-block;
+    width: 3px;
+    height: 1em;
+    margin: 0 1px;
+    vertical-align: middle;
+    background: #E0A800;
+}
+
+.merge__empty {
+    color: var(--ink-muted);
+    font-style: italic;
+}
+
+.merge__only input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--blue);
+}
+
+.merge__only tr.is-off td {
+    color: var(--ink-muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--rule);
+}
+
+.merge__only tr.is-off td:first-child {
+    text-decoration: none;
+}
+
+.merge__result {
+    margin: 0;
+    align-self: center;
+    font-size: 0.97rem;
+    font-weight: 600;
 }
 
 @media (max-width: 640px) {
