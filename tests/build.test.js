@@ -84,7 +84,7 @@ describe('Build: Paket und Offline-Version', { skip: SKIP_BUILD }, () => {
   });
 
   it('die Offline-Datei enthaelt den aktuellen Code und SheetJS', () => {
-    for (const file of ['sepa.min.js', 'blz-bic.js', 'sepa-generator.js', 'vendor/xlsx-0.18.5.full.min.js']) {
+    for (const file of ['sepa.min.js', 'blz-bic.js', 'excel-mapping.js', 'zahlungen.js', 'sepa-generator.js', 'vendor/xlsx-0.18.5.full.min.js']) {
       const code = fs.readFileSync(path.join(ROOT, file), 'utf8');
       assert.ok(offlineHtml.includes(code), `${file} ist nicht (vollstaendig) eingebettet`);
     }
