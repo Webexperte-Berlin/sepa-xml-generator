@@ -45,7 +45,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** Dateien und Ordner, die auf den Webserver gehoeren */
 const SITE_FILES = [
-  'index.html', 'style.css', 'sepa.min.js', 'blz-bic.js', 'sepa-generator.js',
+  'index.html', 'style.css', 'sepa.min.js', 'blz-bic.js', 'excel-mapping.js', 'zahlungen.js', 'sepa-generator.js',
   'fonts', 'vendor', 'favicon.svg', 'apple-touch-icon.png', 'og-image.png',
   'robots.txt', 'sitemap.xml', 'llms.txt',
 ];

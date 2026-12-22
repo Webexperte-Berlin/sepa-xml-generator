@@ -5,13 +5,14 @@
  *   - Zahlungsart-Auswahl (Lastschrift / Ueberweisung)
  *   - Eingabemethode (Excel-Upload / Manuelle Eingabe)
  *   - Echtzeit-Validierung aller Formularfelder
- *   - Excel-Datei-Import (via SheetJS/XLSX)
+ *   - Excel-Datei-Import (via SheetJS/XLSX) mit Bereichsauswahl und Spaltenzuordnung
  *   - SEPA-XML-Generierung und Download (via sepa.min.js)
  *   - Einzelpostenliste zum Drucken/als PDF und als Excel-Datei
  *   - Konfigurationsverwaltung (localStorage + JSON-Datei)
  *
  * Abhaengigkeiten:
  *   - sepa.min.js (SEPA-Bibliothek fuer XML-Erzeugung)
+ *   - excel-mapping.js (Bereich und Spalten beim Excel-Import erkennen)
  *   - XLSX (SheetJS - Excel-Datei-Parsing, via CDN)
  *
  * Architektur:
@@ -180,6 +181,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
     /** Liste aller aktuellen Transaktionen (aus Excel oder manueller Eingabe) */
     let currentTransactions = [];
+
+    /**
+     * Stand der Liste vor dem letzten "Bei allen eintragen" (fuer
+     * Rueckgaengig). Jede andere Aenderung verwirft ihn, siehe updatePreview().
+     */
+    let bulkUndoList = null;
 
     /** Aktuelle Zahlungsart: 'directDebit' (Lastschrift) oder 'transfer' (Ueberweisung) */
     let currentPaymentType = 'directDebit';
@@ -483,7 +490,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const isDD = currentPaymentType === 'directDebit';
         const typeName = isDD ? 'Lastschrift' : 'Überweisung';
         const name = (isDD ? creditorNameInput : debtorNameInput).value.trim();
-        const iban = (isDD ? creditorIBANInput : debtorIBANInput).value.replace(/\s/g, '').toUpperCase();
+        const iban = Zahlungen.cleanIban((isDD ? creditorIBANInput : debtorIBANInput).value);
         const ibanOk = SEPA.validateIBAN(iban);
 
         fileSummary.name.textContent = `${localToday()}_SEPA_${typeName}.xml`;
@@ -982,7 +989,7 @@ document.addEventListener('DOMContentLoaded', function() {
         // Transaktions-Objekt erstellen
         const transaction = {
             name: manualName.value.trim(),
-            iban: manualIBAN.value.replace(/\s/g, '').toUpperCase(),
+            iban: Zahlungen.cleanIban(manualIBAN.value),
             bic: manualBIC.value.trim().toUpperCase() || '',
             amount: parseFloat(manualAmount.value),
             remittanceInfo: manualRemittance.value.trim(),
@@ -1024,12 +1031,11 @@ document.addEventListener('DOMContentLoaded', function() {
     // ============================================================
 
     /**
-     * Verarbeitet eine hochgeladene Excel-Datei (.xlsx/.xls).
-     * Liest die erste Tabelle, erkennt die Spalten flexibel (deutsch/englisch, gross/klein)
-     * und wandelt die Zeilen in Transaktions-Objekte um.
-     *
-     * Erwartete Spalten Lastschrift: Name, IBAN, BIC, Betrag, Verwendungszweck, Mandatsreferenz, Mandatsdatum
-     * Erwartete Spalten Ueberweisung: Name, IBAN, BIC, Betrag, Verwendungszweck, Referenz
+     * Verarbeitet eine hochgeladene Excel-Datei (.xlsx/.xls): liest die
+     * Arbeitsmappe und oeffnet den Import-Dialog. Dort markiert man den
+     * Bereich mit den Zahlungen und ordnet die Spalten zu (siehe Abschnitt
+     * "Excel-Import: Bereich und Spalten"); erst danach entstehen die
+     * Transaktionen (applyImport).
      *
      * @param {Event} e - Change-Event des File-Inputs
      */
@@ -1049,101 +1055,12 @@ document.addEventListener('DOMContentLoaded', function() {
             const data = await file.arrayBuffer();
             const workbook = xlsx.read(data, { type: 'array' });
             const date1904 = Boolean(workbook.Workbook && workbook.Workbook.WBProps && workbook.Workbook.WBProps.date1904);
-            const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
-            const rows = xlsx.utils.sheet_to_json(firstSheet);
 
-            if (rows.length === 0) {
+            const sheetNames = workbook.SheetNames.filter(n => ExcelMapping.readGrid(workbook.Sheets[n]).rows > 0);
+            if (sheetNames.length === 0) {
                 throw new Error('Die Excel-Datei enthält keine Daten.');
             }
-
-            // Excel-Zellen können Numbers sein (z.B. Referenz "12345") – SEPA-Validierung
-            // erwartet Strings und ruft .match() auf, was auf Numbers crasht.
-            const cellToString = v => (v === null || v === undefined) ? '' : String(v).trim();
-
-            // Spaltenüberschriften flexibel erkennen: Keys normalisieren (lowercase,
-            // Sonderzeichen/Leerzeichen entfernen), damit auch "IBAN ", "Iban" oder
-            // "IBAN-Nr." gefunden werden. Nutzer-Excels weichen hier oft minimal ab –
-            // ein nachgestelltes Leerzeichen im Header führte sonst zu leeren IBANs.
-            const normalizeKey = k => k.toLowerCase().replace(/[^a-z0-9äöüß]/g, '');
-            const toNormalizedRow = row => {
-                const norm = {};
-                Object.keys(row).forEach(k => { norm[normalizeKey(k)] = row[k]; });
-                return norm;
-            };
-            const getCell = (norm, aliases) => {
-                for (const a of aliases) {
-                    if (norm[a] !== undefined && norm[a] !== null && cellToString(norm[a]) !== '') return norm[a];
-                }
-                return undefined;
-            };
-
-            // Zeilen in Transaktions-Objekte umwandeln (leere Zeilen überspringen)
-            const transactions = rows
-                .map(toNormalizedRow)
-                .filter(norm => Object.values(norm).some(v => cellToString(v) !== ''))
-                .map(norm => {
-                    const transaction = {
-                        name: cellToString(getCell(norm, ['name'])),
-                        // IBAN/BIC uppercasen analog zum manuellen Pfad (addManualTransaction):
-                        // Banken erwarten formal Großbuchstaben im XML-Output.
-                        iban: cellToString(getCell(norm, ['iban', 'ibannr'])).replace(/\s/g, '').toUpperCase(),
-                        bic: cellToString(getCell(norm, ['bic', 'bicswift'])).toUpperCase(),
-                        amount: parseFloat(getCell(norm, ['betrag', 'amount']) || 0),
-                        remittanceInfo: cellToString(getCell(norm, ['verwendungszweck', 'purpose']))
-                    };
-
-                    // Lastschrift: Mandatsinformationen aus zusaetzlichen Spalten lesen
-                    if (currentPaymentType === 'directDebit') {
-                        transaction.mandateId = cellToString(getCell(norm, ['mandatsreferenz', 'mandateid']));
-                        // Nicht lesbare Werte bleiben stehen: Die Vorschau zeigt sie,
-                        // und beim Erstellen der Datei meldet die Pruefung die Zeile.
-                        const rawDate = getCell(norm, ['mandatsdatum', 'mandatedate']);
-                        const iso = SEPA.toIsoDate(rawDate, date1904);
-                        transaction.mandateSignatureDate = iso === null ? rawDate : iso;
-                    } else {
-                        // Ueberweisung: Referenz aus optionaler Spalte lesen
-                        transaction.mandateId = cellToString(getCell(norm, ['referenz', 'reference']));
-                    }
-
-                    return transaction;
-                });
-
-            if (transactions.length === 0) {
-                throw new Error('Die Excel-Datei enthält keine Daten.');
-            }
-
-            // Import-Validierung: Wenn KEINE Zeile eine IBAN bzw. einen Namen hat,
-            // wurde die Spalte nicht erkannt – konkrete Diagnose statt stiller Import,
-            // sonst landet der Nutzer später bei irreführenden Formular-Fehlermeldungen.
-            const foundColumns = Object.keys(rows[0]).map(k => `"${k}"`).join(', ');
-            const expectedColumns = currentPaymentType === 'directDebit'
-                ? 'Name, IBAN, BIC, Betrag, Verwendungszweck, Mandatsreferenz, Mandatsdatum'
-                : 'Name, IBAN, BIC, Betrag, Verwendungszweck, Referenz';
-            const columnHint = `Gefundene Spalten: ${foundColumns}. Erwartete Überschriften (Zeile 1 des ersten Arbeitsblatts, Groß-/Kleinschreibung egal): ${expectedColumns}. Das Zellformat (Text/Zahl/Standard) spielt keine Rolle.`;
-
-            if (transactions.every(t => !t.iban)) {
-                throw new Error(`Spalte "IBAN" wurde nicht erkannt. ${columnHint}`);
-            }
-            if (transactions.every(t => !t.name)) {
-                throw new Error(`Spalte "Name" wurde nicht erkannt. ${columnHint}`);
-            }
-
-            currentTransactions = transactions;
-
-            // Vorschautabelle aktualisieren
-            updatePreview();
-
-            // Einzelne lückenhafte Zeilen: Import zulassen, aber konkret warnen.
-            // +2 = Excel-Zeilennummer (Zeile 1 ist die Kopfzeile).
-            const incompleteRows = transactions
-                .map((t, i) => (!t.iban || !t.name) ? i + 2 : null)
-                .filter(n => n !== null);
-            if (incompleteRows.length > 0) {
-                showError(`In Excel-Zeile ${incompleteRows.join(', ')} fehlt Name oder IBAN. Die übrigen Zeilen wurden importiert. Ergänzen Sie die Angaben und laden Sie die Datei erneut hoch, oder entfernen Sie die Zeilen aus der Liste.`);
-            } else {
-                showSuccess(`${transactions.length} Zahlung${transactions.length === 1 ? '' : 'en'} aus der Excel-Datei übernommen.`);
-            }
-
+            openImportDialog(workbook, sheetNames, date1904, file.name);
         } catch (error) {
             showError(`Die Datei konnte nicht gelesen werden: ${error.message}`);
             console.error(error);
@@ -1154,6 +1071,648 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     // ============================================================
+    // Excel-Import: Bereich und Spalten
+    // ============================================================
+    //
+    // Schritt 1 zeigt das Arbeitsblatt als Tabelle mit Spaltenbuchstaben und
+    // Zeilennummern wie in Excel. Den Bereich markiert man mit der Maus
+    // (ziehen oder Klick + Umschalt-Klick) oder ueber die Felder. Schritt 2
+    // ordnet jeder Angabe eine Spalte zu und zeigt eine Vorschau. Bereich und
+    // Zuordnung werden vorgeschlagen (ExcelMapping.detectRange/guessMapping),
+    // bei der Vorlage reichen deshalb zwei Klicks.
+
+    /** Mehr Zeilen zeigt die Tabelle nicht an; der Bereich darf groesser sein */
+    const IMPORT_MAX_ROWS = 1000;
+    const IMPORT_MAX_COLS = 100;
+
+    const importDialog = document.getElementById('importDialog');
+    const importEls = {
+        step: document.getElementById('importStep'),
+        title: document.getElementById('importTitle'),
+        file: document.getElementById('importFile'),
+        rangeStep: document.getElementById('importRangeStep'),
+        mapStep: document.getElementById('importMapStep'),
+        sheetField: document.getElementById('importSheetField'),
+        sheet: document.getElementById('importSheet'),
+        colFrom: document.getElementById('importColFrom'),
+        colTo: document.getElementById('importColTo'),
+        rowFrom: document.getElementById('importRowFrom'),
+        rowTo: document.getElementById('importRowTo'),
+        header: document.getElementById('importHeader'),
+        detect: document.getElementById('importDetect'),
+        rangeStatus: document.getElementById('importRangeStatus'),
+        grid: document.getElementById('importGrid'),
+        gridNote: document.getElementById('importGridNote'),
+        mapping: document.getElementById('importMapping'),
+        skipNoIban: document.getElementById('importSkipNoIban'),
+        skipHint: document.getElementById('importSkipHint'),
+        mapStatus: document.getElementById('importMapStatus'),
+        preview: document.getElementById('importPreview'),
+        error: document.getElementById('importError'),
+        back: document.getElementById('importBack'),
+        next: document.getElementById('importNext'),
+        cancel: document.getElementById('importCancel'),
+        close: document.getElementById('importClose')
+    };
+
+    /**
+     * Zustand des offenen Dialogs: Arbeitsmappe, Raster des gewaehlten
+     * Blatts, Bereich, Zuordnung und die Zellen der angezeigten Tabelle.
+     */
+    let importState = null;
+
+    function openImportDialog(workbook, sheetNames, date1904, name) {
+        importState = {
+            workbook, sheetNames, date1904, name,
+            fields: ExcelMapping.FIELDS[currentPaymentType],
+            grid: null, range: null, mapping: null, mappingFor: '',
+            cells: [], rowHeads: [], colHeads: [], shown: { rows: 0, cols: 0 },
+            anchor: null, dragging: false, tapPending: false
+        };
+
+        importEls.skipNoIban.checked = false;
+        importEls.file.textContent = `${name} · ${currentPaymentType === 'directDebit' ? 'Lastschrift' : 'Überweisung'}`;
+        importEls.sheet.innerHTML = sheetNames
+            .map(n => `<option value="${escapeAttr(n)}">${escapeAttr(n)}</option>`).join('');
+        importEls.sheetField.hidden = sheetNames.length < 2;
+
+        selectImportSheet(sheetNames[0]);
+        showImportStep(1);
+        importDialog.showModal();
+    }
+
+    function closeImportDialog(cancelled) {
+        if (importDialog.open) importDialog.close();
+        if (cancelled && importState) {
+            fileName.textContent = `Import abgebrochen: ${importState.name}`;
+        }
+        importState = null;
+        importEls.grid.innerHTML = '';
+        importEls.preview.innerHTML = '';
+    }
+
+    function showImportStep(step) {
+        importState.step = step;
+        hideImportError();
+        importEls.rangeStep.hidden = step !== 1;
+        importEls.mapStep.hidden = step !== 2;
+        importEls.back.hidden = step !== 2;
+        importEls.step.textContent = `Schritt ${step} von 2`;
+        importEls.title.textContent = step === 1
+            ? 'Bereich mit Ihren Zahlungen markieren'
+            : 'Spalten zuordnen';
+        importEls.next.textContent = step === 1 ? 'Weiter zur Spaltenzuordnung' : 'Zahlungen übernehmen';
+        importEls.next.classList.toggle('import__next--final', step === 2);
+    }
+
+    function showImportError(message) {
+        importEls.error.textContent = message;
+        importEls.error.hidden = false;
+    }
+
+    function hideImportError() {
+        importEls.error.hidden = true;
+        importEls.error.textContent = '';
+    }
+
+    // ---------- Schritt 1: Bereich ----------
+
+    function selectImportSheet(sheetName) {
+        const s = importState;
+        s.sheetName = sheetName;
+        s.grid = ExcelMapping.readGrid(s.workbook.Sheets[sheetName]);
+        s.mapping = null;
+        s.mappingFor = '';
+
+        const cols = [];
+        for (let c = 0; c < s.grid.cols; c++) {
+            const letter = ExcelMapping.colName(c);
+            cols.push(`<option value="${c}">${letter}</option>`);
+        }
+        importEls.colFrom.innerHTML = cols.join('');
+        importEls.colTo.innerHTML = cols.join('');
+        importEls.rowFrom.max = s.grid.rows;
+        importEls.rowTo.max = s.grid.rows;
+
+        renderImportGrid();
+        const detected = ExcelMapping.detectRange(s.grid, s.fields)
+            || { r0: 0, r1: s.grid.rows - 1, c0: 0, c1: s.grid.cols - 1, header: false };
+        setImportRange(detected);
+    }
+
+    /** Baut die Tabelle des Arbeitsblatts einmal auf; markiert wird per Klasse */
+    function renderImportGrid() {
+        const s = importState;
+        const rows = Math.min(s.grid.rows, IMPORT_MAX_ROWS);
+        const cols = Math.min(s.grid.cols, IMPORT_MAX_COLS);
+        s.shown = { rows, cols };
+
+        const html = ['<table class="sheet"><thead><tr><th class="sheet__corner"></th>'];
+        for (let c = 0; c < cols; c++) {
+            html.push(`<th class="sheet__col" scope="col">${ExcelMapping.colName(c)}</th>`);
+        }
+        html.push('</tr></thead><tbody>');
+        for (let r = 0; r < rows; r++) {
+            html.push(`<tr><th class="sheet__row" scope="row">${r + 1}</th>`);
+            const row = s.grid.cells[r];
+            for (let c = 0; c < cols; c++) {
+                html.push(`<td data-r="${r}" data-c="${c}">${escapeAttr(ExcelMapping.cellText(row[c]))}</td>`);
+            }
+            html.push('</tr>');
+        }
+        html.push('</tbody></table>');
+        importEls.grid.innerHTML = html.join('');
+        importEls.grid.scrollTop = 0;
+        importEls.grid.scrollLeft = 0;
+
+        const table = importEls.grid.firstChild;
+        s.colHeads = Array.from(table.tHead.rows[0].cells).slice(1);
+        s.rowHeads = Array.from(table.tBodies[0].rows).map(tr => tr.cells[0]);
+        s.cells = Array.from(table.tBodies[0].rows).map(tr => Array.from(tr.cells).slice(1));
+        s.painted = null;
+
+        const hidden = [];
+        if (s.grid.rows > rows) hidden.push(`die ersten ${rows.toLocaleString('de-DE')} von ${s.grid.rows.toLocaleString('de-DE')} Zeilen`);
+        if (s.grid.cols > cols) hidden.push(`die ersten ${cols} von ${s.grid.cols} Spalten`);
+        importEls.gridNote.hidden = hidden.length === 0;
+        importEls.gridNote.textContent = hidden.length
+            ? `Die Tabelle zeigt ${hidden.join(' und ')}. Einen größeren Bereich geben Sie über die Felder oben ein; übernommen wird der ganze Bereich.`
+            : '';
+    }
+
+    function setImportRange(range) {
+        const s = importState;
+        s.range = ExcelMapping.normalizeRange(s.grid, range);
+        importEls.colFrom.value = String(s.range.c0);
+        importEls.colTo.value = String(s.range.c1);
+        importEls.rowFrom.value = String(s.range.r0 + 1);
+        importEls.rowTo.value = String(s.range.r1 + 1);
+        importEls.header.checked = s.range.header;
+        paintImportRange();
+        hideImportError();
+    }
+
+    /**
+     * Markiert den Bereich in der Tabelle. Neu gezeichnet wird nur das
+     * Rechteck, das alten und neuen Bereich umfasst – beim Ziehen mit der
+     * Maus aendert sich der Bereich bei jeder Zelle.
+     */
+    function paintImportRange() {
+        const s = importState;
+        const range = s.range;
+        const old = s.painted || range;
+        const rMax = s.shown.rows - 1;
+        const cMax = s.shown.cols - 1;
+        const r0 = Math.min(old.r0, range.r0);
+        const r1 = Math.min(Math.max(old.r1, range.r1), rMax);
+        const c0 = Math.min(old.c0, range.c0);
+        const c1 = Math.min(Math.max(old.c1, range.c1), cMax);
+
+        if (!s.painted) {
+            // Erster Aufruf nach dem Aufbau: ganze Tabelle
+            s.cells.forEach((row, r) => row.forEach((td, c) => paintCell(td, r, c)));
+        } else {
+            for (let r = r0; r <= r1; r++) {
+                for (let c = c0; c <= c1; c++) paintCell(s.cells[r][c], r, c);
+            }
+        }
+        s.rowHeads.forEach((th, r) => th.classList.toggle('is-in', r >= range.r0 && r <= range.r1));
+        s.colHeads.forEach((th, c) => th.classList.toggle('is-in', c >= range.c0 && c <= range.c1));
+        s.painted = { ...range };
+
+        const dataRows = range.r1 - range.r0 + 1 - (range.header ? 1 : 0);
+        const colsCount = range.c1 - range.c0 + 1;
+        importEls.rangeStatus.innerHTML =
+            `Markiert: <strong class="code">${ExcelMapping.rangeLabel(range)}</strong> – ` +
+            `${Math.max(dataRows, 0).toLocaleString('de-DE')} Datenzeile${dataRows === 1 ? '' : 'n'}, ` +
+            `${colsCount} Spalte${colsCount === 1 ? '' : 'n'}` +
+            (range.header ? `, Überschriften in Zeile ${range.r0 + 1}` : '');
+
+        function paintCell(td, r, c) {
+            const inside = r >= range.r0 && r <= range.r1 && c >= range.c0 && c <= range.c1;
+            td.classList.toggle('is-in', inside);
+            td.classList.toggle('is-head', inside && range.header && r === range.r0);
+        }
+    }
+
+    function cellFromEvent(e) {
+        const td = e.target.closest && e.target.closest('td[data-r]');
+        return td ? { r: Number(td.dataset.r), c: Number(td.dataset.c) } : null;
+    }
+
+    function rangeFromCells(a, b) {
+        return {
+            r0: Math.min(a.r, b.r), r1: Math.max(a.r, b.r),
+            c0: Math.min(a.c, b.c), c1: Math.max(a.c, b.c),
+            header: importEls.header.checked
+        };
+    }
+
+    // Maus: ziehen markiert, Umschalt-Klick erweitert vom Ausgangspunkt.
+    // Touch: Ziehen scrollt die Tabelle; erstes Tippen setzt den Anfang,
+    // zweites das Ende.
+    importEls.grid.addEventListener('pointerdown', e => {
+        if (!importState) return;
+        const cell = cellFromEvent(e);
+        if (!cell) return;
+        if (e.pointerType === 'touch') return;
+        if (e.button !== 0) return;
+        e.preventDefault();
+        const s = importState;
+        if (e.shiftKey && s.anchor) {
+            setImportRange(rangeFromCells(s.anchor, cell));
+        } else {
+            s.anchor = cell;
+            setImportRange(rangeFromCells(cell, cell));
+        }
+        s.dragging = true;
+        importEls.grid.classList.add('is-dragging');
+    });
+
+    importEls.grid.addEventListener('pointerover', e => {
+        if (!importState || !importState.dragging) return;
+        const cell = cellFromEvent(e);
+        if (cell) setImportRange(rangeFromCells(importState.anchor, cell));
+    });
+
+    window.addEventListener('pointerup', () => {
+        if (importState) importState.dragging = false;
+        importEls.grid.classList.remove('is-dragging');
+    });
+
+    importEls.grid.addEventListener('click', e => {
+        if (!importState || e.pointerType !== 'touch') return;
+        const cell = cellFromEvent(e);
+        if (!cell) return;
+        const s = importState;
+        if (s.tapPending && s.anchor) {
+            setImportRange(rangeFromCells(s.anchor, cell));
+            s.tapPending = false;
+        } else {
+            s.anchor = cell;
+            s.tapPending = true;
+            setImportRange(rangeFromCells(cell, cell));
+        }
+    });
+
+    importEls.sheet.addEventListener('change', () => selectImportSheet(importEls.sheet.value));
+
+    [importEls.colFrom, importEls.colTo, importEls.rowFrom, importEls.rowTo, importEls.header].forEach(el =>
+        el.addEventListener('change', () => {
+            if (!importState) return;
+            const rowValue = (input, fallback) => {
+                const n = parseInt(input.value, 10);
+                return Number.isFinite(n) ? n - 1 : fallback;
+            };
+            setImportRange({
+                c0: Number(importEls.colFrom.value),
+                c1: Number(importEls.colTo.value),
+                r0: rowValue(importEls.rowFrom, importState.range.r0),
+                r1: rowValue(importEls.rowTo, importState.range.r1),
+                header: importEls.header.checked
+            });
+        }));
+
+    importEls.detect.addEventListener('click', () => {
+        if (!importState) return;
+        const detected = ExcelMapping.detectRange(importState.grid, importState.fields);
+        if (detected) setImportRange(detected);
+    });
+
+    // ---------- Schritt 2: Spalten ----------
+
+    function goToMapping() {
+        const s = importState;
+        const range = s.range;
+        if (range.header && range.r1 === range.r0) {
+            showImportError('Der Bereich enthält nur die Überschriftenzeile. Markieren Sie auch die Zeilen mit den Zahlungen.');
+            return;
+        }
+        s.columns = ExcelMapping.columnsOf(s.grid, range);
+
+        // Zuordnung nur neu vorschlagen, wenn sich Blatt, Bereich oder die
+        // Ueberschriften-Einstellung geaendert haben – sonst bliebe eine
+        // eigene Auswahl beim Zurueck- und Weiterblaettern nicht erhalten.
+        const key = `${s.sheetName}|${ExcelMapping.rangeLabel(range)}|${range.header}`;
+        if (s.mappingFor !== key) {
+            s.mapping = ExcelMapping.guessMapping(s.columns, s.fields);
+            s.mappingFor = key;
+            s.nameSplit = ExcelMapping.usesNameParts(s.mapping);
+            s.nameOrder = 'first-last';
+            s.savedName = null;
+            s.savedParts = null;
+        }
+
+        renderMapping();
+        renderMappingPreview();
+        showImportStep(2);
+    }
+
+    function columnLabel(col) {
+        const text = col.header || (col.sample ? `z. B. ${col.sample}` : 'leer');
+        const short = text.length > 40 ? `${text.slice(0, 39)}…` : text;
+        return `${col.letter} – ${short}`;
+    }
+
+    function columnSelect(key, label, required) {
+        const s = importState;
+        const options = [`<option value="">${required ? '– bitte wählen –' : '– keine –'}</option>`]
+            .concat(s.columns.map(col =>
+                `<option value="${col.index}"${s.mapping[key] === col.index ? ' selected' : ''}>${escapeAttr(columnLabel(col))}</option>`));
+        const tag = required ? '' : ' <span class="optional">optional</span>';
+        return `<div class="field">
+                <label for="map_${key}">${label}${tag}</label>
+                <select id="map_${key}" data-key="${key}">${options.join('')}</select>
+            </div>`;
+    }
+
+    /**
+     * Der Name steht entweder in einer Spalte oder in zwei (Vor- und
+     * Nachname); dann setzt buildRecords ihn in der gewaehlten Reihenfolge
+     * zusammen.
+     */
+    function renderNameField() {
+        const s = importState;
+        const split = s.nameSplit;
+        const cols = split
+            ? columnSelect('firstName', 'Vorname', true) + columnSelect('lastName', 'Nachname', true) +
+              `<div class="field">
+                <label for="importNameOrder">Reihenfolge im Namen</label>
+                <select id="importNameOrder">
+                    <option value="first-last"${s.nameOrder === 'first-last' ? ' selected' : ''}>Max Mustermann</option>
+                    <option value="last-first"${s.nameOrder === 'last-first' ? ' selected' : ''}>Mustermann, Max</option>
+                </select>
+              </div>`
+            : columnSelect('name', 'Spalte mit dem Namen', true);
+        return `<fieldset class="import__name">
+                <legend>Name</legend>
+                <div class="import__name-mode" role="radiogroup">
+                    <label class="import__check"><input type="radio" name="importNameMode" value="single"${split ? '' : ' checked'}> steht in einer Spalte</label>
+                    <label class="import__check"><input type="radio" name="importNameMode" value="split"${split ? ' checked' : ''}> aus Vor- und Nachname zusammensetzen</label>
+                </div>
+                <div class="import__name-cols">${cols}</div>
+            </fieldset>`;
+    }
+
+    function renderMapping() {
+        const s = importState;
+        importEls.mapping.innerHTML = s.fields.map(f =>
+            f.key === 'name' ? renderNameField() : columnSelect(f.key, f.label, f.required)).join('');
+    }
+
+    /** Wechsel zwischen einer Spalte und Vor-/Nachname; die letzte Wahl bleibt erhalten */
+    function setNameSplit(split) {
+        const s = importState;
+        if (split === s.nameSplit) return;
+        const m = s.mapping;
+        if (split) {
+            s.savedName = m.name;
+            m.name = null;
+            m.firstName = s.savedParts ? s.savedParts.firstName : null;
+            m.lastName = s.savedParts ? s.savedParts.lastName : null;
+        } else {
+            s.savedParts = { firstName: m.firstName, lastName: m.lastName };
+            m.firstName = null;
+            m.lastName = null;
+            m.name = s.savedName;
+        }
+        s.nameSplit = split;
+        renderMapping();
+        renderMappingPreview();
+    }
+
+    /** Optionen fuer buildRecords */
+    function recordOptions() {
+        return { nameOrder: importState.nameOrder };
+    }
+
+    /** Zeilen des Bereichs, auf Wunsch ohne die Zeilen ohne IBAN */
+    function importRecords() {
+        const s = importState;
+        const all = ExcelMapping.buildRecords(s.grid, s.range, s.mapping, recordOptions());
+        return ExcelMapping.filterRecords(all, { skipWithoutIban: importEls.skipNoIban.checked });
+    }
+
+    function renderSkipHint(skipped) {
+        const s = importState;
+        if (s.mapping.iban === null) {
+            importEls.skipHint.textContent = 'Wirkt, sobald eine Spalte für die IBAN zugeordnet ist.';
+        } else if (!importEls.skipNoIban.checked) {
+            const all = ExcelMapping.buildRecords(s.grid, s.range, s.mapping, recordOptions());
+            const without = ExcelMapping.filterRecords(all, { skipWithoutIban: true }).skipped.length;
+            importEls.skipHint.textContent = without
+                ? `${without} Zeile${without === 1 ? '' : 'n'} im Bereich ${without === 1 ? 'hat' : 'haben'} keine IBAN.`
+                : 'Alle Zeilen im Bereich haben eine IBAN.';
+        } else {
+            importEls.skipHint.textContent = skipped.length
+                ? `${skipped.length} Zeile${skipped.length === 1 ? '' : 'n'} ohne IBAN ${skipped.length === 1 ? 'wird' : 'werden'} ausgelassen (Excel-Zeile${skipped.length === 1 ? '' : 'n'} ${skipped.slice(0, 10).map(r => r.excelRow).join(', ')}${skipped.length > 10 ? ' …' : ''}).`
+                : 'Keine Zeile ohne IBAN im Bereich.';
+        }
+    }
+
+    importEls.skipNoIban.addEventListener('change', () => {
+        if (!importState) return;
+        hideImportError();
+        renderMappingPreview();
+    });
+
+    importEls.mapping.addEventListener('change', e => {
+        if (!importState) return;
+        if (e.target.name === 'importNameMode') {
+            setNameSplit(e.target.value === 'split');
+            return;
+        }
+        if (e.target.id === 'importNameOrder') {
+            importState.nameOrder = e.target.value;
+            renderMappingPreview();
+            return;
+        }
+        const select = e.target.closest('select[data-key]');
+        if (!select) return;
+        importState.mapping[select.dataset.key] = select.value === '' ? null : Number(select.value);
+        hideImportError();
+        renderMappingPreview();
+    });
+
+    /** Zeigt die ersten Zahlungen so, wie sie in die Liste uebernommen werden */
+    function renderMappingPreview() {
+        const s = importState;
+        const { kept: records, skipped } = importRecords();
+        renderSkipHint(skipped);
+        const transactions = records.map(rec => recordToTransaction(rec, s.date1904));
+        const mapped = s.fields.filter(f => f.key === 'name'
+            ? s.mapping.name !== null || ExcelMapping.usesNameParts(s.mapping)
+            : s.mapping[f.key] !== null);
+
+        if (mapped.length === 0) {
+            importEls.mapStatus.textContent = 'Noch keine Spalte zugeordnet.';
+            importEls.preview.innerHTML = '';
+            return;
+        }
+
+        const unreadable = transactions.filter(t => t.amountUnreadable).length;
+        const total = transactions.reduce((sum, t) => sum + (t.amount || 0), 0);
+        importEls.mapStatus.textContent =
+            `${transactions.length} Zahlung${transactions.length === 1 ? '' : 'en'} im Bereich` +
+            (s.mapping.amount !== null ? `, Summe ${formatCurrency(total)}` : '') +
+            (unreadable ? `. Achtung: ${unreadable} Betr${unreadable === 1 ? 'ag ist' : 'äge sind'} nicht lesbar.` : '.');
+
+        const cell = (f, t) => {
+            switch (f.key) {
+                case 'amount':
+                    return t.amountUnreadable
+                        ? `<td class="num is-bad">„${escapeAttr(String(t.amountRaw))}“ nicht lesbar</td>`
+                        : `<td class="num">${formatCurrency(t.amount)}</td>`;
+                case 'iban': return `<td class="code">${escapeAttr(formatIban(t.iban))}</td>`;
+                case 'bic': return `<td class="code">${escapeAttr(t.bic)}</td>`;
+                case 'mandateSignatureDate': return `<td>${escapeAttr(mandateDateLabel(t.mandateSignatureDate || ''))}</td>`;
+                default: return `<td>${escapeAttr(t[f.key] || '')}</td>`;
+            }
+        };
+        const shown = transactions.slice(0, 8);
+        const head = `<tr><th scope="col" class="num">Zeile</th>${mapped.map(f =>
+            `<th scope="col"${f.key === 'amount' ? ' class="num"' : ''}>${f.label}</th>`).join('')}</tr>`;
+        const body = shown.map(t =>
+            `<tr><td class="num">${t.excelRow}</td>${mapped.map(f => cell(f, t)).join('')}</tr>`).join('');
+        const more = transactions.length > shown.length
+            ? `<tr><td colspan="${mapped.length + 1}" class="import__more">… und ${transactions.length - shown.length} weitere</td></tr>`
+            : '';
+        importEls.preview.innerHTML = `<table><thead>${head}</thead><tbody>${body}${more}</tbody></table>`;
+    }
+
+    /**
+     * Wandelt die Rohwerte einer Excel-Zeile in eine Transaktion um –
+     * dieselbe Aufbereitung wie bei der manuellen Eingabe: IBAN ohne
+     * Leerzeichen, IBAN/BIC in Grossbuchstaben, Datum als ISO-Datum.
+     */
+    function recordToTransaction(rec, date1904) {
+        // Excel-Zellen koennen Numbers sein (z.B. Referenz "12345") – die
+        // SEPA-Validierung erwartet Strings und ruft .match() auf.
+        const str = v => (v === null || v === undefined) ? '' : String(v).trim();
+        const v = rec.values;
+
+        const hasAmount = v.amount !== undefined;
+        const amount = hasAmount ? ExcelMapping.parseAmount(v.amount) : 0;
+        const transaction = {
+            excelRow: rec.excelRow,
+            name: str(v.name),
+            iban: Zahlungen.cleanIban(v.iban),
+            bic: str(v.bic).replace(/\s/g, '').toUpperCase(),
+            // Nicht lesbare Betraege werden 0 und beim Import gemeldet; die
+            // Pruefung beim Erstellen der Datei lehnt 0 ab.
+            amount: Number.isFinite(amount) ? Math.round(amount * 100) / 100 : 0,
+            amountUnreadable: hasAmount && !Number.isFinite(amount),
+            amountRaw: v.amount,
+            remittanceInfo: str(v.remittanceInfo),
+            mandateId: str(v.mandateId)
+        };
+
+        if (currentPaymentType === 'directDebit') {
+            // Nicht lesbare Werte bleiben stehen: Die Vorschau zeigt sie,
+            // und beim Erstellen der Datei meldet die Pruefung die Zeile.
+            const iso = SEPA.toIsoDate(v.mandateSignatureDate, date1904);
+            transaction.mandateSignatureDate = iso === null ? v.mandateSignatureDate : iso;
+        }
+        return transaction;
+    }
+
+    /** Schritt 2 abschliessen: Zahlungen in die Liste uebernehmen */
+    function applyImport() {
+        const s = importState;
+        const missing = [];
+        s.fields.filter(f => f.required).forEach(f => {
+            if (f.key !== 'name') {
+                if (s.mapping[f.key] === null) missing.push(f.label);
+            } else if (!s.nameSplit) {
+                if (s.mapping.name === null) missing.push('Name');
+            } else {
+                if (s.mapping.firstName === null) missing.push('Vorname');
+                if (s.mapping.lastName === null) missing.push('Nachname');
+            }
+        });
+        if (missing.length) {
+            showImportError(`Bitte ordnen Sie noch eine Spalte zu für: ${missing.join(', ')}.`);
+            return;
+        }
+
+        const { kept: records, skipped } = importRecords();
+        if (records.length === 0) {
+            showImportError(skipped.length
+                ? 'Nach dem Auslassen der Zeilen ohne IBAN bleibt keine Zahlung übrig.'
+                : 'In den zugeordneten Spalten des Bereichs stehen keine Daten.');
+            return;
+        }
+        const transactions = records.map(rec => recordToTransaction(rec, s.date1904));
+        if (transactions.every(t => !t.iban)) {
+            showImportError('Die Spalte für die IBAN ist in allen Zeilen leer. Prüfen Sie die Zuordnung.');
+            return;
+        }
+        if (transactions.every(t => !t.name)) {
+            showImportError('Die Spalte für den Namen ist in allen Zeilen leer. Prüfen Sie die Zuordnung.');
+            return;
+        }
+
+        const incompleteRows = transactions.filter(t => !t.iban || !t.name).map(t => t.excelRow);
+        const badAmountRows = transactions.filter(t => t.amountUnreadable).map(t => t.excelRow);
+
+        // Hilfsangaben fuer Dialog und Meldungen nicht in die Liste uebernehmen
+        currentTransactions = transactions.map(({ excelRow, amountUnreadable, amountRaw, ...t }) => t);
+        closeImportDialog(false);
+        updatePreview();
+
+        const problems = [];
+        if (incompleteRows.length) {
+            problems.push(`${excelRowList(incompleteRows)} fehlt Name oder IBAN.`);
+        }
+        if (badAmountRows.length) {
+            problems.push(`${excelRowList(badAmountRows)} ist der Betrag nicht lesbar.`);
+        }
+        if (problems.length) {
+            showError(`${problems.join(' ')} Die übrigen Zeilen wurden importiert. Korrigieren Sie die Angaben und laden Sie die Datei erneut hoch, oder entfernen Sie die Zeilen aus der Liste.`);
+        } else {
+            const skippedNote = skipped.length
+                ? ` ${skipped.length} Zeile${skipped.length === 1 ? '' : 'n'} ohne IBAN ausgelassen.`
+                : '';
+            showSuccess(`${transactions.length} Zahlung${transactions.length === 1 ? '' : 'en'} aus der Excel-Datei übernommen.${skippedNote}`,
+                skipped.length ? 'info' : undefined);
+        }
+        if (problems.length && skipped.length) {
+            showSuccess(`${skipped.length} Zeile${skipped.length === 1 ? '' : 'n'} ohne IBAN ausgelassen.`, 'info');
+        }
+    }
+
+    importEls.next.addEventListener('click', () => {
+        if (!importState) return;
+        if (importState.step === 1) goToMapping();
+        else applyImport();
+    });
+    importEls.back.addEventListener('click', () => importState && showImportStep(1));
+    importEls.cancel.addEventListener('click', () => closeImportDialog(true));
+    importEls.close.addEventListener('click', () => closeImportDialog(true));
+    // Escape-Taste: Der Browser schliesst den Dialog selbst
+    importDialog.addEventListener('cancel', e => {
+        e.preventDefault();
+        closeImportDialog(true);
+    });
+
+    /** "In Excel-Zeile 4" bzw. "In Excel-Zeile 4, 7 und 9" (hoechstens zehn Nummern) */
+    function excelRowList(rows) {
+        const shown = rows.slice(0, 10);
+        const rest = rows.length - shown.length;
+        let list = shown.length > 1
+            ? `${shown.slice(0, -1).join(', ')} und ${shown[shown.length - 1]}`
+            : String(shown[0]);
+        if (rest > 0) list = `${shown.join(', ')} und ${rest} weiteren`;
+        return `In Excel-Zeile${rows.length > 1 ? 'n' : ''} ${list}`;
+    }
+
+    /** Text sicher in HTML und Attribute einsetzen (schneller als escapeHtml fuer viele Zellen) */
+    function escapeAttr(text) {
+        return String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    // ============================================================
     // Vorschautabelle
     // ============================================================
 
@@ -1161,9 +1720,17 @@ document.addEventListener('DOMContentLoaded', function() {
      * Aktualisiert die Vorschautabelle mit allen aktuellen Transaktionen.
      * Zeigt Zusammenfassung (Anzahl, Gesamtbetrag) und eine Tabelle mit
      * allen Transaktionen inkl. Loeschen-Button.
+     *
+     * Wird nach jeder Aenderung der Liste aufgerufen und verwirft deshalb den
+     * Stand fuer Rueckgaengig: Er wuerde sonst neuere Daten ueberschreiben,
+     * etwa nach einem weiteren Import.
      */
     function updatePreview() {
         updateFileSummary();
+        if (bulkUndoList) {
+            bulkUndoList = null;
+            bulkUndo.hidden = true;
+        }
 
         // Keine Transaktionen: Vorschau ausblenden
         if (currentTransactions.length === 0) {
@@ -1177,6 +1744,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const totalAmount = currentTransactions.reduce((sum, t) => sum + t.amount, 0);
         const count = currentTransactions.length;
         summary.textContent = `${count} Zahlung${count === 1 ? '' : 'en'}, zusammen ${formatCurrency(totalAmount)}`;
+        renderIbanSummary();
 
         // Tabellenzeilen erstellen: Name mit IBAN darunter, Verwendungszweck
         // mit Referenz darunter – so passt die Liste ohne seitliches Scrollen.
@@ -1196,11 +1764,12 @@ document.addEventListener('DOMContentLoaded', function() {
                 : '';
             row.innerHTML = `
                 <td class="num">${index + 1}</td>
-                <td><span class="cell-main">${escapeHtml(t.name)}</span><span class="cell-sub code">${escapeHtml(formatIban(t.iban))}</span></td>
+                <td><span class="cell-main">${escapeHtml(t.name)}</span><span class="cell-sub code">${escapeHtml(formatIban(t.iban))}</span>${ibanStateHtml(t.iban)}</td>
                 <td><span class="cell-main">${escapeHtml(t.remittanceInfo)}</span>${ref}</td>
                 <td class="num">${formatCurrency(t.amount)}</td>
-                <td class="action"><button type="button" class="btn-remove" onclick="removeTransaction(${index})" aria-label="Zahlung ${index + 1} entfernen">Entfernen</button></td>
+                <td class="action"><button type="button" class="btn-remove btn-edit" data-edit="${index}" aria-label="Zahlung ${index + 1} bearbeiten">Bearbeiten</button><button type="button" class="btn-remove" onclick="removeTransaction(${index})" aria-label="Zahlung ${index + 1} entfernen">Entfernen</button></td>
             `;
+            if (!Zahlungen.ibanStatus(t.iban).valid) row.classList.add('row--invalid');
             previewBody.appendChild(row);
         });
     }
@@ -1215,6 +1784,525 @@ document.addEventListener('DOMContentLoaded', function() {
         currentTransactions.splice(index, 1);
         updatePreview();
     };
+
+    // ============================================================
+    // Zahlungsliste: IBAN-Pruefung, Bearbeiten, Verwendungszweck fuer alle
+    // ============================================================
+
+    const ibanSummary = document.getElementById('ibanSummary');
+    const bulkRemittance = document.getElementById('bulkRemittance');
+    const bulkOnlyEmpty = document.getElementById('bulkOnlyEmpty');
+    const bulkApply = document.getElementById('bulkApply');
+    const bulkUndo = document.getElementById('bulkUndo');
+
+    /** Zeigt ueber der Liste, ob alle IBANs gueltig sind */
+    function renderIbanSummary() {
+        const bad = currentTransactions
+            .map((t, i) => ({ nr: i + 1, status: Zahlungen.ibanStatus(t.iban) }))
+            .filter(x => !x.status.valid);
+        const count = currentTransactions.length;
+        ibanSummary.classList.toggle('iban-summary--bad', bad.length > 0);
+        if (bad.length === 0) {
+            ibanSummary.textContent = count === 1
+                ? 'Die IBAN ist gültig.'
+                : `Alle ${count} IBANs sind gültig.`;
+            return;
+        }
+        const nrs = bad.slice(0, 10).map(x => x.nr).join(', ') + (bad.length > 10 ? ' …' : '');
+        ibanSummary.textContent =
+            `${bad.length} von ${count} IBANs ${bad.length === 1 ? 'ist' : 'sind'} ungültig (Nr. ${nrs}). ` +
+            'Korrigieren Sie sie mit „Bearbeiten“, bevor Sie die Datei erstellen.';
+    }
+
+    /** IBAN-Status als kleine Zeile unter der IBAN */
+    function ibanStateHtml(iban) {
+        const status = Zahlungen.ibanStatus(iban);
+        return status.valid
+            ? '<span class="iban-state iban-state--ok">✓ IBAN gültig</span>'
+            : `<span class="iban-state iban-state--bad">✗ IBAN ungültig: ${escapeHtml(status.reason)}</span>`;
+    }
+
+    // Knoepfe in der Liste: Bearbeiten
+    previewBody.addEventListener('click', e => {
+        const btn = e.target.closest('button[data-edit]');
+        if (btn) openEditDialog(Number(btn.dataset.edit));
+    });
+
+    bulkApply.addEventListener('click', () => {
+        const text = bulkRemittance.value.trim();
+        if (!text && !bulkOnlyEmpty.checked &&
+            !confirm('Das Feld ist leer. Wirklich den Verwendungszweck bei allen Zahlungen löschen?')) {
+            return;
+        }
+        const before = currentTransactions.map(t => ({ ...t }));
+        const { list, changed } = Zahlungen.setRemittanceForAll(currentTransactions, text, bulkOnlyEmpty.checked);
+        if (changed === 0) {
+            showSuccess('Keine Zahlung geändert.', 'info');
+            return;
+        }
+        const tooLong = list.filter(t => t.remittanceInfo.length > 140).length;
+        currentTransactions = list;
+        updatePreview();
+        bulkUndoList = before;
+        bulkUndo.hidden = false;
+        showSuccess(`Verwendungszweck bei ${changed} Zahlung${changed === 1 ? '' : 'en'} eingetragen.` +
+            (tooLong ? ` Achtung: ${tooLong} sind länger als 140 Zeichen.` : ''), tooLong ? 'info' : undefined);
+    });
+
+    bulkUndo.addEventListener('click', () => {
+        if (!bulkUndoList) return;
+        currentTransactions = bulkUndoList;
+        updatePreview();
+        showSuccess('Verwendungszwecke wiederhergestellt.');
+    });
+
+    // ---------- Bearbeiten ----------
+
+    const editDialog = document.getElementById('editDialog');
+    const editEls = {
+        form: document.getElementById('editForm'),
+        step: document.getElementById('editStep'),
+        name: document.getElementById('editName'),
+        iban: document.getElementById('editIban'),
+        ibanState: document.getElementById('editIbanState'),
+        amount: document.getElementById('editAmount'),
+        bic: document.getElementById('editBic'),
+        remittance: document.getElementById('editRemittance'),
+        reference: document.getElementById('editReference'),
+        referenceLabel: document.getElementById('editReferenceLabel'),
+        mandateDateField: document.getElementById('editMandateDateField'),
+        mandateDate: document.getElementById('editMandateDate'),
+        mandateDateHint: document.getElementById('editMandateDateHint'),
+        error: document.getElementById('editError')
+    };
+    let editIndex = -1;
+
+    function openEditDialog(index) {
+        const t = currentTransactions[index];
+        if (!t) return;
+        editIndex = index;
+        const isDD = currentPaymentType === 'directDebit';
+        editEls.step.textContent = `Zahlung ${index + 1} von ${currentTransactions.length}`;
+        editEls.name.value = t.name || '';
+        editEls.iban.value = t.iban || '';
+        editEls.amount.value = Number.isFinite(t.amount) && t.amount
+            ? t.amount.toFixed(2).replace('.', ',')
+            : '';
+        editEls.bic.value = t.bic || '';
+        editEls.remittance.value = t.remittanceInfo || '';
+        editEls.reference.value = t.mandateId || '';
+        editEls.referenceLabel.innerHTML = isDD
+            ? 'Mandatsreferenz'
+            : 'Referenz <span class="optional">optional</span>';
+        editEls.mandateDateField.hidden = !isDD;
+        const date = isDD ? t.mandateSignatureDate : '';
+        const iso = typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '';
+        editEls.mandateDate.value = iso;
+        editEls.mandateDateHint.textContent = !isDD ? ''
+            : (date && !iso ? `Bisheriger Wert „${date}“ ist kein lesbares Datum.` : 'Leer: In der Datei steht das heutige Datum.');
+        editEls.error.hidden = true;
+        updateEditIbanState();
+        editDialog.showModal();
+        editEls.name.focus();
+    }
+
+    function updateEditIbanState() {
+        const status = Zahlungen.ibanStatus(editEls.iban.value);
+        editEls.ibanState.className = `iban-state ${status.valid ? 'iban-state--ok' : 'iban-state--bad'}`;
+        editEls.ibanState.textContent = status.valid ? '✓ IBAN gültig' : `✗ ${status.reason}`;
+    }
+    editEls.iban.addEventListener('input', updateEditIbanState);
+
+    function editError(message, input) {
+        editEls.error.textContent = message;
+        editEls.error.hidden = false;
+        if (input) input.focus();
+    }
+
+    editEls.form.addEventListener('submit', e => {
+        e.preventDefault();
+        const t = currentTransactions[editIndex];
+        if (!t) return;
+        const isDD = currentPaymentType === 'directDebit';
+
+        const name = editEls.name.value.trim();
+        if (!name) return editError('Bitte einen Namen eingeben.', editEls.name);
+        const amount = ExcelMapping.parseAmount(editEls.amount.value);
+        if (!Number.isFinite(amount) || amount < 0.01 || amount > 999999999.99) {
+            return editError('Der Betrag muss zwischen 0,01 und 999.999.999,99 Euro liegen, z. B. 45,00.', editEls.amount);
+        }
+        const bic = editEls.bic.value.replace(/\s/g, '').toUpperCase();
+        if (bic && !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(bic)) {
+            return editError('Ein BIC hat 8 oder 11 Zeichen, z. B. COBADEFFXXX. Er darf auch leer bleiben.', editEls.bic);
+        }
+        const reference = editEls.reference.value.trim();
+        if (isDD && !reference) return editError('Bei Lastschriften ist die Mandatsreferenz Pflicht.', editEls.reference);
+
+        const updated = {
+            ...t,
+            name,
+            iban: Zahlungen.cleanIban(editEls.iban.value),
+            bic,
+            amount: Math.round(amount * 100) / 100,
+            remittanceInfo: editEls.remittance.value.trim(),
+            mandateId: reference
+        };
+        if (isDD) updated.mandateSignatureDate = editEls.mandateDate.value || '';
+        currentTransactions[editIndex] = updated;
+        editDialog.close();
+        updatePreview();
+        const status = Zahlungen.ibanStatus(updated.iban);
+        showSuccess(status.valid
+            ? `Zahlung ${editIndex + 1} gespeichert.`
+            : `Zahlung ${editIndex + 1} gespeichert. Die IBAN ist noch ungültig: ${status.reason}.`,
+            status.valid ? undefined : 'info');
+    });
+
+    document.getElementById('editCancel').addEventListener('click', () => editDialog.close());
+    document.getElementById('editClose').addEventListener('click', () => editDialog.close());
+
+    // ============================================================
+    // Abgleich mit der SEPA-Datei der Bank
+    // ============================================================
+    //
+    // Ihre Liste (meist aus Excel) und die SEPA-Datei vom letzten Einzug
+    // werden ueber die IBAN zugeordnet. Unterschiede werden hervorgehoben.
+    // Je Eintrag waehlt man eine ganze Version (Kopfzeile) oder einzelne
+    // Angaben von der einen oder anderen Seite (Klick auf den Wert). Der
+    // BIC wird nicht verglichen. Eintraege nur in der Liste bzw. nur in der Bank-Datei
+    // stehen in eigenen Tabellen und werden per Haekchen uebernommen.
+
+    const bankFile = document.getElementById('bankFile');
+    const mergeDialog = document.getElementById('mergeDialog');
+    const mergeBody = document.getElementById('mergeBody');
+    const mergeResult = document.getElementById('mergeResult');
+    let mergeState = null;
+
+    document.getElementById('bankCompareBtn').addEventListener('click', () => bankFile.click());
+
+    // Mehrere Dateien sind erlaubt: Ein Einzug kann auf mehrere Dateien
+    // aufgeteilt gewesen sein. Ihre Eintraege werden zusammengefuehrt.
+    bankFile.addEventListener('change', () => {
+        const files = Array.from(bankFile.files);
+        bankFile.value = '';
+        handleBankFiles(files);
+    });
+
+    // Dateien auch per Drag & Drop auf den Abgleich-Kasten
+    const bankTool = document.getElementById('bankCompareBtn').closest('.tool');
+    bankTool.addEventListener('dragover', e => {
+        e.preventDefault();
+        bankTool.classList.add('is-dragover');
+    });
+    bankTool.addEventListener('dragleave', e => {
+        if (!bankTool.contains(e.relatedTarget)) bankTool.classList.remove('is-dragover');
+    });
+    bankTool.addEventListener('drop', e => {
+        e.preventDefault();
+        bankTool.classList.remove('is-dragover');
+        handleBankFiles(Array.from(e.dataTransfer.files));
+    });
+
+    /** Liest eine oder mehrere Bank-Dateien und oeffnet den Abgleich */
+    async function handleBankFiles(files) {
+        if (files.length === 0) return;
+        hideError();
+        let current = '';
+        try {
+            const read = [];
+            for (const file of files) {
+                current = file.name;
+                const text = await file.text();
+                read.push({ name: file.name, text, parsed: Zahlungen.parseBankXml(text, DOMParser) });
+            }
+            current = '';
+            const combined = Zahlungen.combineBankFiles(read, compareNormalize);
+            if (combined.kind !== currentPaymentType) {
+                const was = combined.kind === 'directDebit' ? 'Lastschriften' : 'Überweisungen';
+                const is = currentPaymentType === 'directDebit' ? 'Lastschrift' : 'Überweisung';
+                throw new Error(`Die Datei${files.length === 1 ? '' : 'en'} enthält ${was}, eingestellt ist ${is}. Bitte die passende Datei wählen.`);
+            }
+            if (combined.entries.length === 0) throw new Error('Die Dateien enthalten keine Zahlungen.');
+            openMergeDialog(combined);
+        } catch (error) {
+            showError(`Die Bank-Datei${current ? ` „${current}“` : ''} konnte nicht gelesen werden: ${error.message}`);
+            console.error(error);
+        }
+    }
+
+    /** Vergleich wie die Bank: nach SEPA-Zeichenumwandlung (Müller = Mueller) */
+    function compareNormalize(value) {
+        const s = value === null || value === undefined ? '' : String(value);
+        return SEPA.toSepaText(s, 1000).replace(/\s+/g, ' ').trim().toLowerCase();
+    }
+
+    function openMergeDialog(combined) {
+        const list = currentTransactions.map(t => ({ ...t }));
+        const cmp = Zahlungen.compareByIban(list, combined.entries, currentPaymentType, compareNormalize);
+        mergeState = {
+            list, bank: combined.entries, cmp, multiple: combined.files.length > 1,
+            fields: Zahlungen.COMPARE_FIELDS[currentPaymentType],
+            // Je Angabe die gewaehlte Seite; Vorgabe: Ihre Liste ist die neuere Quelle
+            choices: cmp.matched.map(pair => Object.fromEntries(pair.diffs.map(k => [k, 'excel']))),
+            takeListOnly: new Set(cmp.excelOnly.map(x => x.index)),
+            takeBankOnly: new Set()
+        };
+        const n = combined.entries.length;
+        document.getElementById('mergeFile').textContent =
+            `${combined.files.join(', ')} · ${combined.formats.join(', ')} · ${n} Zahlung${n === 1 ? '' : 'en'}` +
+            (combined.files.length > 1 ? ` aus ${combined.files.length} Dateien` : '') +
+            (combined.skipped.length ? ` · doppelt gewählt und übersprungen: ${combined.skipped.join(', ')}` : '') +
+            (combined.duplicatesRemoved ? ` · ${combined.duplicatesRemoved} doppelte${combined.duplicatesRemoved === 1 ? 'r' : ''} Eintr${combined.duplicatesRemoved === 1 ? 'ag' : 'äge'} entfernt` : '');
+        renderMerge();
+        mergeDialog.showModal();
+        mergeBody.scrollTop = 0;
+    }
+
+    function closeMergeDialog() {
+        if (mergeDialog.open) mergeDialog.close();
+        mergeState = null;
+        mergeBody.innerHTML = '';
+    }
+
+    /** Anzeigetext einer Angabe */
+    function mergeValueText(key, value) {
+        if (value === null || value === undefined || String(value).trim() === '') return '';
+        if (key === 'amount') return formatCurrency(Number(value) || 0);
+        if (key === 'mandateSignatureDate') {
+            return /^\d{4}-\d{2}-\d{2}$/.test(String(value)) ? germanDate(String(value)) : String(value);
+        }
+        return String(value);
+    }
+
+    /** Wert mit hervorgehobenem Unterschied; side = 'a' (Liste) oder 'b' (Bank) */
+    function markedValue(key, own, other, side) {
+        const text = mergeValueText(key, own);
+        if (!text) return '<span class="merge__empty">leer</span>';
+        const otherText = mergeValueText(key, other);
+        if (key === 'amount' || key === 'mandateSignatureDate' || !otherText) {
+            return `<mark>${escapeAttr(text)}</mark>`;
+        }
+        const d = side === 'a' ? Zahlungen.diffParts(text, otherText) : Zahlungen.diffParts(otherText, text);
+        const middle = side === 'a' ? d.a : d.b;
+        return escapeAttr(d.prefix) + (middle ? `<mark>${escapeAttr(middle)}</mark>` : '<span class="merge__gap" title="hier fehlt Text"></span>') + escapeAttr(d.suffix);
+    }
+
+    function renderMerge() {
+        const s = mergeState;
+        const { matched, excelOnly, bankOnly, duplicateIbans } = s.cmp;
+        const withDiffs = matched.map((pair, i) => ({ pair, i })).filter(x => x.pair.diffs.length);
+        const same = matched.length - withDiffs.length;
+        const label = key => (s.fields.find(f => f.key === key) || {}).label || key;
+
+        const parts = [];
+        parts.push(`<p class="merge__summary">
+            <span><strong>${matched.length}</strong> IBAN${matched.length === 1 ? '' : 's'} in beiden Dateien,
+            davon <strong>${withDiffs.length}</strong> mit Unterschieden</span>
+            <span><strong>${excelOnly.length}</strong> nur in Ihrer Liste</span>
+            <span><strong>${bankOnly.length}</strong> nur in der Bank-Datei</span></p>`);
+        if (duplicateIbans.length) {
+            parts.push(`<p class="merge__note">Mehrfach vorkommende IBAN${duplicateIbans.length === 1 ? '' : 's'} (${duplicateIbans.map(escapeAttr).join(', ')}): Die Einträge wurden in ihrer Reihenfolge zugeordnet. Bitte prüfen.</p>`);
+        }
+
+        // 1. Unterschiede
+        parts.push(`<section class="merge__section" aria-labelledby="mergeH1">
+            <div class="merge__section-head">
+                <h3 id="mergeH1">Unterschiede bei gleicher IBAN <span class="merge__count">${withDiffs.length}</span></h3>
+                ${withDiffs.length ? `<div class="merge__bulk">
+                    <button type="button" class="btn btn--small" data-all="excel">Überall Ihre Liste</button>
+                    <button type="button" class="btn btn--small" data-all="bank">Überall Bank-Datei</button>
+                </div>` : ''}
+            </div>
+            <p class="merge__hint">${withDiffs.length
+                ? 'Unterschiede sind gelb markiert. In der Kopfzeile wählen Sie die ganze Version eines Eintrags; mit einem Klick auf einen einzelnen Wert übernehmen Sie nur diese Angabe von der jeweiligen Seite.'
+                : 'Keine Unterschiede.'}${same ? ` ${same} Eintr${same === 1 ? 'ag stimmt' : 'äge stimmen'} überein und ${same === 1 ? 'bleibt' : 'bleiben'} unverändert.` : ''}</p>`);
+        withDiffs.forEach(({ pair, i }) => {
+            const choice = s.choices[i];
+            const side = Zahlungen.choiceSide(choice);
+            const cell = (key, value, other, which) => {
+                const id = `m${i}_${key}_${which}`;
+                const chosen = choice[key] === which;
+                return `<td class="merge__opt${chosen ? ' is-chosen' : ''}" data-side="${which}" data-key="${key}">
+                <label class="merge__field" for="${id}"><input type="radio" id="${id}" name="m${i}_${key}" value="${which}" data-pair="${i}" data-key="${key}"${chosen ? ' checked' : ''} aria-label="${label(key)} aus ${which === 'excel' ? 'Ihrer Liste' : 'der Bank-Datei'}">
+                <span class="merge__val">${markedValue(key, value, other, which === 'excel' ? 'a' : 'b')}</span></label></td>`;
+            };
+            const rows = pair.diffs.map(key =>
+                `<tr><th scope="row">${label(key)}</th>${cell(key, pair.excel[key], pair.bank[key], 'excel')}${cell(key, pair.bank[key], pair.excel[key], 'bank')}</tr>`).join('');
+            const head = (which, title) => `<th scope="col" class="merge__opt merge__col${side === which ? ' is-chosen' : ''}" data-side="${which}">
+                <label class="merge__choose"><input type="radio" name="m${i}" value="${which}" data-entry="${i}"${side === which ? ' checked' : ''}> ${title}</label></th>`;
+            parts.push(`<article class="merge__item" data-item="${i}">
+                <header class="merge__item-head">
+                    <div><strong>${escapeAttr(pair.excel.name || pair.bank.name || '–')}</strong>
+                    <span class="code merge__iban">${escapeAttr(Zahlungen.cleanIban(pair.excel.iban))}</span>
+                    <span class="merge__rows">Liste Nr. ${pair.excelIndex + 1} · ${pair.diffs.length} Unterschied${pair.diffs.length === 1 ? '' : 'e'}${s.multiple ? ` · Bank: ${escapeAttr(pair.bank.source)}` : ''}</span></div>
+                    <span class="merge__mixed" ${side === 'mixed' ? '' : 'hidden'}>gemischt: einzelne Angaben aus beiden Seiten</span>
+                </header>
+                <div class="table-scroll"><table class="merge__table">
+                    <thead><tr><th scope="col">Angabe</th>${head('excel', 'Ihre Liste – ganzer Eintrag')}${head('bank', 'Bank-Datei – ganzer Eintrag')}</tr></thead>
+                    <tbody>${rows}</tbody>
+                </table></div>
+            </article>`);
+        });
+        parts.push('</section>');
+
+        // 2. + 3. Nur auf einer Seite
+        const onlyTable = (id, title, hint, items, set, kind) => {
+            const showSource = kind === 'bank' && s.multiple;
+            const all = items.length > 0 && items.every(x => set.has(x.index));
+            const rows = items.map(({ index, entry }) => `<tr class="${set.has(index) ? '' : 'is-off'}">
+                <td><input type="checkbox" data-take="${kind}" data-index="${index}"${set.has(index) ? ' checked' : ''} aria-label="${escapeAttr(entry.name || entry.iban)} übernehmen"></td>
+                <td>${escapeAttr(entry.name || '')}</td>
+                <td class="code">${escapeAttr(Zahlungen.cleanIban(entry.iban))}<br>${ibanStateHtml(entry.iban)}</td>
+                <td class="num">${formatCurrency(entry.amount || 0)}</td>
+                <td>${escapeAttr(entry.remittanceInfo || '')}</td>
+                <td class="code">${escapeAttr(entry.mandateId || '')}</td>
+                ${showSource ? `<td>${escapeAttr(entry.source || '')}</td>` : ''}
+            </tr>`).join('');
+            return `<section class="merge__section" aria-labelledby="${id}">
+                <div class="merge__section-head"><h3 id="${id}">${title} <span class="merge__count">${items.length}</span></h3></div>
+                <p class="merge__hint">${hint}</p>
+                ${items.length ? `<div class="table-scroll"><table class="merge__only">
+                    <thead><tr>
+                        <th scope="col"><input type="checkbox" data-take-all="${kind}"${all ? ' checked' : ''} aria-label="Alle übernehmen"></th>
+                        <th scope="col">Name</th><th scope="col">IBAN</th><th scope="col" class="num">Betrag</th>
+                        <th scope="col">Verwendungszweck</th><th scope="col">${currentPaymentType === 'directDebit' ? 'Mandatsreferenz' : 'Referenz'}</th>
+                        ${showSource ? '<th scope="col">Datei</th>' : ''}
+                    </tr></thead><tbody>${rows}</tbody></table></div>` : ''}
+            </section>`;
+        };
+        parts.push(onlyTable('mergeH2', 'Neu in Ihrer Liste',
+            excelOnly.length ? 'Diese IBANs standen nicht in der Bank-Datei. Angehakte Einträge bleiben in der Liste.' : 'Keine neuen Einträge.',
+            excelOnly, s.takeListOnly, 'list'));
+        parts.push(onlyTable('mergeH3', 'Nur in der Bank-Datei',
+            bankOnly.length ? 'Diese IBANs fehlen in Ihrer Liste, z. B. ausgetretene Mitglieder oder vergessene Einträge. Angehakte Einträge werden ergänzt.' : 'Alle Einträge der Bank-Datei sind in Ihrer Liste.',
+            bankOnly, s.takeBankOnly, 'bank'));
+
+        mergeBody.innerHTML = parts.join('');
+        updateMergeResult();
+    }
+
+    /** Ergebnis des Abgleichs in Reihenfolge der Liste, Bank-Ergaenzungen am Ende */
+    function mergedList() {
+        const s = mergeState;
+        const byList = new Map(s.cmp.matched.map((pair, i) => [pair.excelIndex, i]));
+        const result = [];
+        let changed = 0;
+        s.list.forEach((entry, index) => {
+            if (byList.has(index)) {
+                const i = byList.get(index);
+                const pair = s.cmp.matched[i];
+                if (Object.values(s.choices[i]).includes('bank')) changed++;
+                result.push(Zahlungen.mergeFields(pair, s.choices[i]));
+            } else if (s.takeListOnly.has(index)) {
+                result.push(entry);
+            }
+        });
+        s.cmp.bankOnly.forEach(({ index, entry }) => {
+            if (s.takeBankOnly.has(index)) {
+                const { source, ...clean } = entry;
+                result.push(clean);
+            }
+        });
+        return { result, changed, added: s.takeBankOnly.size, dropped: s.cmp.excelOnly.length - s.takeListOnly.size };
+    }
+
+    function updateMergeResult() {
+        const { result } = mergedList();
+        const total = result.reduce((sum, t) => sum + (t.amount || 0), 0);
+        mergeResult.textContent = `Ergebnis: ${result.length} Zahlung${result.length === 1 ? '' : 'en'}, ${formatCurrency(total)}`;
+    }
+
+    /** Version eines Eintrags waehlen und die gewaehlte Spalte hervorheben */
+    /** Ganze Version eines Eintrags waehlen: alle Angaben von einer Seite */
+    function setChoice(i, side) {
+        const choice = mergeState.choices[i];
+        Object.keys(choice).forEach(key => { choice[key] = side; });
+        refreshMergeItem(i);
+    }
+
+    /** Eine einzelne Angabe von einer Seite uebernehmen */
+    function setFieldChoice(i, key, side) {
+        mergeState.choices[i][key] = side;
+        refreshMergeItem(i);
+    }
+
+    /** Radios, Hervorhebung und "gemischt"-Hinweis eines Eintrags nachziehen */
+    function refreshMergeItem(i) {
+        const choice = mergeState.choices[i];
+        const side = Zahlungen.choiceSide(choice);
+        const item = mergeBody.querySelector(`[data-item="${i}"]`);
+        if (!item) return;
+        item.querySelectorAll('td.merge__opt').forEach(cell => {
+            const chosen = choice[cell.dataset.key] === cell.dataset.side;
+            cell.classList.toggle('is-chosen', chosen);
+            cell.querySelector('input').checked = chosen;
+        });
+        item.querySelectorAll('th.merge__col').forEach(th => {
+            const chosen = th.dataset.side === side;
+            th.classList.toggle('is-chosen', chosen);
+            th.querySelector('input').checked = chosen;
+        });
+        item.querySelector('.merge__mixed').hidden = side !== 'mixed';
+    }
+
+    mergeBody.addEventListener('change', e => {
+        if (!mergeState) return;
+        const el = e.target;
+        if (el.dataset.entry !== undefined) {
+            setChoice(Number(el.dataset.entry), el.value);
+        } else if (el.dataset.pair !== undefined) {
+            setFieldChoice(Number(el.dataset.pair), el.dataset.key, el.value);
+        } else if (el.dataset.take) {
+            const set = el.dataset.take === 'list' ? mergeState.takeListOnly : mergeState.takeBankOnly;
+            const index = Number(el.dataset.index);
+            if (el.checked) set.add(index); else set.delete(index);
+            el.closest('tr').classList.toggle('is-off', !el.checked);
+            const table = el.closest('table');
+            table.querySelector('[data-take-all]').checked =
+                Array.from(table.querySelectorAll('[data-take]')).every(c => c.checked);
+        } else if (el.dataset.takeAll) {
+            el.closest('table').querySelectorAll('[data-take]').forEach(c => {
+                if (c.checked !== el.checked) {
+                    c.checked = el.checked;
+                    c.dispatchEvent(new Event('change', { bubbles: true }));
+                }
+            });
+        }
+        updateMergeResult();
+    });
+
+    mergeBody.addEventListener('click', e => {
+        if (!mergeState) return;
+        const allBtn = e.target.closest('button[data-all]');
+        if (!allBtn) return;
+        mergeState.cmp.matched.forEach((pair, i) => setChoice(i, allBtn.dataset.all));
+        updateMergeResult();
+    });
+
+    document.getElementById('mergeApply').addEventListener('click', () => {
+        if (!mergeState) return;
+        const { result, changed, added, dropped } = mergedList();
+        if (result.length === 0) {
+            alert('Das Ergebnis enthält keine Zahlung. Bitte mindestens einen Eintrag übernehmen.');
+            return;
+        }
+        currentTransactions = result;
+        closeMergeDialog();
+        updatePreview();
+        const info = [];
+        if (changed) info.push(`${changed} mit Angaben aus der Bank-Datei`);
+        if (added) info.push(`${added} aus der Bank-Datei ergänzt`);
+        if (dropped) info.push(`${dropped} neue nicht übernommen`);
+        showSuccess(`Abgleich übernommen: ${result.length} Zahlung${result.length === 1 ? '' : 'en'}` +
+            (info.length ? ` (${info.join(', ')}).` : '.'), info.length ? 'info' : undefined);
+    });
+
+    document.getElementById('mergeCancel').addEventListener('click', closeMergeDialog);
+    document.getElementById('mergeClose').addEventListener('click', closeMergeDialog);
+    mergeDialog.addEventListener('cancel', e => {
+        e.preventDefault();
+        closeMergeDialog();
+    });
 
     // ============================================================
     // SEPA-XML-Generierung und Download
@@ -1350,7 +2438,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (isDirectDebit) {
                 // --- Lastschrift-Konfiguration ---
                 info.creditorName = sepaText(creditorNameInput.value, 70, painFormat);
-                info.creditorIBAN = creditorIBANInput.value.replace(/\s/g, '').toUpperCase();
+                info.creditorIBAN = Zahlungen.cleanIban(creditorIBANInput.value);
                 // BIC aus Eingabe oder – falls leer – aus der IBAN ableiten (siehe deriveBIC).
                 info.creditorBIC = creditorBICInput.value
                     ? creditorBICInput.value.trim().toUpperCase()
@@ -1385,7 +2473,7 @@ document.addEventListener('DOMContentLoaded', function() {
             } else {
                 // --- Ueberweisungs-Konfiguration ---
                 info.debtorName = sepaText(debtorNameInput.value, 70, painFormat);
-                info.debtorIBAN = debtorIBANInput.value.replace(/\s/g, '').toUpperCase();
+                info.debtorIBAN = Zahlungen.cleanIban(debtorIBANInput.value);
                 // BIC aus Eingabe oder – falls leer – aus der IBAN ableiten (siehe deriveBIC).
                 info.debtorBIC = debtorBICInput.value
                     ? debtorBICInput.value.trim().toUpperCase()
@@ -1583,7 +2671,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function paymentListFacts() {
         const isDD = currentPaymentType === 'directDebit';
         const name = (isDD ? creditorNameInput : debtorNameInput).value.trim();
-        const iban = (isDD ? creditorIBANInput : debtorIBANInput).value.replace(/\s/g, '').toUpperCase();
+        const iban = Zahlungen.cleanIban((isDD ? creditorIBANInput : debtorIBANInput).value);
         const date = executionDateInput.value
             ? new Date(executionDateInput.value + 'T00:00:00')
             : new Date();
@@ -1982,7 +3070,7 @@ document.addEventListener('DOMContentLoaded', function() {
      * @returns {string} Abgeleiteter BIC (8 oder 11 Zeichen) oder ''
      */
     function deriveBIC(iban) {
-        const clean = String(iban || '').replace(/\s/g, '').toUpperCase();
+        const clean = Zahlungen.cleanIban(iban);
         // Nur deutsche IBANs (DE + 2 Pruefziffern + 8 BLZ + 10 Konto = 22 Zeichen)
         if (!/^DE\d{20}$/.test(clean)) return '';
         const table = (typeof window !== 'undefined' && window.SEPA_BLZ_BIC) || {};
@@ -2105,12 +3193,13 @@ document.addEventListener('DOMContentLoaded', function() {
      * @returns {string} HTML-sicherer Text
      */
     /**
-     * Gruppiert eine IBAN in Vierergruppen (Anzeige in der Vorschau).
-     * @param {string} iban - IBAN ohne Leerzeichen
-     * @returns {string} z.B. "DE89 3704 0044 0532 0130 00"
+     * Anzeige einer IBAN: ohne Leerzeichen, genau so, wie sie in die
+     * XML-Datei geschrieben wird (frueher in Vierergruppen).
+     * @param {string} iban
+     * @returns {string} z.B. "DE89370400440532013000"
      */
     function formatIban(iban) {
-        return String(iban || '').replace(/(.{4})(?=.)/g, '$1 ');
+        return Zahlungen.cleanIban(iban);
     }
 
     /**

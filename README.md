@@ -11,8 +11,12 @@ Kostenloser, datenschutzfreundlicher SEPA-XML Generator fuer Lastschriften (pain
 - **SEPA-Lastschrift** (Geld einziehen) - pain.008.001.02 / pain.008.001.08
 - **SEPA-Ueberweisung** (Geld senden) - pain.001.001.03 / pain.001.001.08 / pain.001.001.09
 - **Oesterreich** - Profile der PSA (Payment Services Austria): pain.001.001.09.austrian.005 / pain.008.001.08.austrian.004
-- **Excel-Upload** - Transaktionen per Excel-Datei (.xlsx/.xls) importieren
+- **Excel-Upload** - Transaktionen per Excel-Datei (.xlsx/.xls) importieren; nach dem Hochladen Bereich markieren und Spalten zuordnen, Zeilen ohne IBAN auf Wunsch auslassen
+- **Name aus Vor- und Nachname** - beim Excel-Import zwei Spalten zu einem Namen zusammensetzen ("Max Mustermann" oder "Mustermann, Max")
 - **Manuelle Eingabe** - Transaktionen einzeln hinzufuegen
+- **Liste bearbeiten** - jede Zahlung vor dem Export aendern; jede IBAN wird angezeigt als gueltig/ungueltig (Land, Laenge, Pruefziffer), IBANs werden einheitlich ohne Leerzeichen gespeichert
+- **Verwendungszweck fuer alle** - einen Text bei allen Zahlungen (oder nur bei leeren) eintragen, Platzhalter `{name}`, rueckgaengig machbar
+- **Abgleich mit der Bank** - SEPA-Datei(en) vom letzten Einzug (pain.008, pain.001, camt.052/053/054) einlesen, auch mehrere Dateien gleichzeitig (Mehrfachauswahl oder Drag & Drop); doppelte Eintraege werden entfernt; Zuordnung ueber die IBAN, Unterschiede hervorgehoben, je Eintrag die ganze Version waehlen (Ihre Liste oder Bank-Datei) oder einzelne Angaben von der einen oder anderen Seite uebernehmen (BIC wird nicht verglichen); eigene Tabellen fuer Eintraege nur in der Liste bzw. nur in der Bank-Datei
 - **Einzelpostenliste** - Zahlungen mit Summe drucken, als PDF oder als Excel-Datei sichern (wieder einlesbar)
 - **Sammel- oder Einzelbuchung** - Buchungswunsch an die Bank (BtchBookg), Voreinstellung Einzelbuchung
 - **Konfiguration speichern/laden** - Bankdaten als JSON-Datei sichern
@@ -42,6 +46,8 @@ sepa-xml-generator/
 ├── sepa-generator.js     # Anwendungslogik (Event-Handling, Validierung, XML-Erzeugung)
 ├── sepa.min.js           # SEPA-Bibliothek (XML-Dokumentstruktur, ISO 20022 Standard)
 ├── blz-bic.js            # BLZ->BIC-Tabelle der Bundesbank
+├── excel-mapping.js      # Excel-Import: Bereich und Spalten erkennen, Betraege lesen
+├── zahlungen.js          # IBAN-Pruefung, Verwendungszweck fuer alle, Bank-Datei lesen und abgleichen
 ├── style.css             # Gestaltung (responsive, ohne Framework)
 ├── fonts/                # Source Sans 3 und Atkinson Hyperlegible Mono (SIL OFL), selbst gehostet
 ├── vendor/               # SheetJS 0.18.5, wird erst bei Bedarf nachgeladen
@@ -53,7 +59,10 @@ sepa-xml-generator/
 │   ├── fetch-xsd.mjs     # Schemata fuer die Tests laden
 │   └── build-blz-bic.mjs # BLZ->BIC-Tabelle erzeugen
 ├── tests/
-│   ├── sepa.test.js      # Automatisierte Tests (305 Tests)
+│   ├── sepa.test.js      # Automatisierte Tests
+│   ├── excel-mapping.test.js # Bereich, Spaltenzuordnung, Vor-/Nachname, Betraege, IBAN-Filter
+│   ├── zahlungen.test.js # IBAN-Pruefung, Sammel-Verwendungszweck, Bank-Datei, Abgleich
+│   ├── oberflaeche.test.js # Import, Liste und Abgleich im Browser (Playwright, optional)
 │   ├── build.test.js     # Paket, Offline-Version, FAQ-Abgleich (20 Tests)
 │   └── xsd/              # ISO-Schemata, psa/ = Profile fuer Oesterreich
 └── README.md             # Diese Datei
@@ -110,9 +119,20 @@ kein `//` (EPC-Regel; das PSA-Schema prueft sie per Muster).
 ### 3. Transaktionen hinzufuegen
 
 **Per Excel-Upload:**
-1. Vorlage herunterladen
-2. Daten eintragen
-3. Datei hochladen (Drag & Drop oder Klick)
+1. Vorlage herunterladen und Daten eintragen – oder eine eigene Excel-Datei verwenden
+2. Datei hochladen (Drag & Drop oder Klick)
+3. **Bereich markieren:** Der Generator zeigt das Arbeitsblatt mit Spaltenbuchstaben
+   und Zeilennummern. Den Bereich mit den Zahlungen mit der Maus ziehen
+   (oder Klick + Umschalt-Klick, oder ueber die Felder Von/Bis Spalte und Zeile).
+   Bei mehreren Arbeitsblaettern laesst sich das Blatt waehlen. Ein Vorschlag
+   ist schon markiert: ab der Zeile mit erkannten Ueberschriften, ohne Summenzeile.
+4. **Spalten zuordnen:** Fuer jede Angabe die passende Spalte waehlen; Vorschlaege
+   anhand der Ueberschriften (bzw. bei IBAN und BIC anhand des Inhalts) sind
+   eingetragen. Mit "Zeilen ohne IBAN auslassen" fallen Zeilen mit leerer IBAN weg.
+   Eine Vorschau zeigt die ersten Zahlungen und die Summe.
+5. "Zahlungen uebernehmen" – danach geht es wie gewohnt weiter.
+
+Betraege duerfen Zahlen oder Text sein (`45,00`, `1.234,56 €`, `1.234`, `1,234.56`).
 
 **Erwartete Spalten (Lastschrift):**
 | Name | IBAN | BIC | Betrag | Verwendungszweck | Mandatsreferenz | Mandatsdatum |
@@ -122,7 +142,7 @@ kein `//` (EPC-Regel; das PSA-Schema prueft sie per Muster).
 | Name | IBAN | BIC | Betrag | Verwendungszweck | Referenz |
 |---|---|---|---|---|---|
 
-Die Spaltenbezeichnungen werden flexibel erkannt (deutsch/englisch, gross/klein).
+Die Spaltenbezeichnungen werden flexibel erkannt (deutsch/englisch, gross/klein); andere Bezeichnungen ordnen Sie im Dialog selbst zu.
 
 Das Mandatsdatum ist das Datum der Unterschrift, nicht die Faelligkeit. Es darf
 eine Excel-Datumszelle oder Text (`TT.MM.JJJJ`, `JJJJ-MM-TT`) sein und landet
@@ -269,7 +289,14 @@ npm install
 npm test
 ```
 
-### Testabdeckung (325 Tests)
+Die Tests der Oberflaeche laufen im echten Browser und brauchen Playwright.
+Ohne Playwright werden sie uebersprungen. Einmalig einrichten:
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
+```
+
+### Testabdeckung (467 Tests)
 | Suite | Beschreibung |
 |---|---|
 | Lastschrift x Formate | Alle pain.008-Formate mit verschiedenen Optionen |

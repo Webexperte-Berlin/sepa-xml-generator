@@ -1519,6 +1519,676 @@ td.action {
     display: none;
 }
 
+/* ---------- Excel-Import: Bereich und Spalten ---------- */
+
+.import {
+    width: min(1240px, calc(100vw - 32px));
+    max-width: none;
+    height: min(900px, calc(100vh - 32px));
+    max-height: none;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: var(--paper);
+    color: var(--ink);
+    box-shadow: 0 24px 64px rgba(23, 32, 42, 0.28);
+}
+
+.import::backdrop {
+    background: rgba(23, 32, 42, 0.55);
+}
+
+.import__frame {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    margin: 0;
+}
+
+.import__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    padding: 20px 24px 14px;
+    border-bottom: 1px solid var(--rule);
+}
+
+.import__head h2 {
+    font-size: 1.45rem;
+    line-height: 1.25;
+}
+
+.import__step {
+    margin: 0 0 2px;
+    color: var(--blue);
+    font-size: 0.9rem;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    text-transform: uppercase;
+}
+
+.import__file {
+    margin: 4px 0 0;
+    color: var(--ink-muted);
+    font-size: 0.95rem;
+}
+
+.import__close {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--ink-muted);
+    font-size: 1.8rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.import__close:hover {
+    background: var(--surface);
+    color: var(--ink);
+}
+
+.import__body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    padding: 16px 24px;
+    overflow: auto;
+}
+
+.import__body[hidden] {
+    display: none;
+}
+
+/* Nur die Tabelle des Arbeitsblatts fuellt den freien Platz; alles andere
+   behaelt seine Hoehe und der Bereich scrollt (sonst wird z. B. die
+   Vorschau in Schritt 2 auf wenige Pixel zusammengedrueckt). */
+.import__body > :not(.import__grid) {
+    flex-shrink: 0;
+}
+
+.import__intro {
+    margin: 0 0 14px;
+    color: var(--ink-muted);
+    font-size: 1rem;
+}
+
+.import__controls {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 12px 16px;
+}
+
+.import__controls .field[hidden] {
+    display: none;
+}
+
+.import__options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 24px;
+    margin-top: 12px;
+}
+
+.import__check {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 1rem;
+    cursor: pointer;
+}
+
+.import__check input {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--blue);
+}
+
+.import__status {
+    margin: 10px 0;
+    font-size: 1rem;
+}
+
+.import__grid {
+    flex: 1;
+    min-height: 220px;
+    overflow: auto;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: var(--paper);
+}
+
+.import__grid:focus-visible,
+.import__close:focus-visible,
+.import__check input:focus-visible {
+    outline: none;
+    box-shadow: var(--focus);
+}
+
+.import__grid.is-dragging {
+    cursor: cell;
+    user-select: none;
+}
+
+.import__note {
+    margin: 8px 0 0;
+    color: var(--ink-muted);
+    font-size: 0.92rem;
+}
+
+/* Tabelle des Arbeitsblatts: wie Excel mit Buchstaben und Zeilennummern */
+.sheet {
+    width: auto;
+    border-collapse: separate;
+    border-spacing: 0;
+    font-size: 0.9rem;
+}
+
+.sheet th,
+.sheet td {
+    padding: 4px 10px;
+    border-right: 1px solid var(--rule);
+    border-bottom: 1px solid var(--rule);
+    white-space: nowrap;
+}
+
+.sheet td {
+    max-width: 26ch;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: cell;
+    user-select: none;
+}
+
+.sheet thead th {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    text-align: center;
+}
+
+.sheet .sheet__row {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    min-width: 3.2em;
+    text-align: right;
+    font-weight: 600;
+}
+
+.sheet .sheet__corner {
+    left: 0;
+    z-index: 3;
+}
+
+.sheet th.is-in {
+    background: var(--blue-tint);
+    color: var(--blue);
+}
+
+.sheet td.is-in {
+    background: var(--blue-tint);
+}
+
+.sheet td.is-head {
+    background: #CFDCF1;
+    font-weight: 700;
+}
+
+/* Schritt 2 */
+.import__name {
+    grid-column: 1 / -1;
+    margin: 0;
+    padding: 12px 16px 16px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+}
+
+.import__name legend {
+    padding: 0 6px;
+    font-weight: 650;
+    font-size: 0.97rem;
+}
+
+.import__name-mode {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 24px;
+    margin-bottom: 12px;
+}
+
+.import__name-cols {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 14px 20px;
+}
+
+.import__filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 20px;
+    margin-top: 18px;
+    padding: 12px 16px;
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.import__filter-hint {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.95rem;
+}
+
+.import__mapping {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 14px 20px;
+}
+
+.import__subtitle {
+    margin: 22px 0 0;
+    font-size: 1.1rem;
+}
+
+.import__mapping .field select {
+    width: 100%;
+}
+
+td.is-bad {
+    color: var(--red);
+    font-weight: 600;
+}
+
+.import__more {
+    color: var(--ink-muted);
+    font-style: italic;
+}
+
+.import__error {
+    margin: 0 24px 12px;
+    padding: 10px 14px;
+    border-left: 4px solid var(--red);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: var(--red-tint);
+    font-weight: 500;
+}
+
+.import__error[hidden] {
+    display: none;
+}
+
+.import__foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    padding: 14px 24px;
+    border-top: 1px solid var(--rule);
+    background: var(--surface);
+}
+
+.import__nav {
+    display: flex;
+    gap: 12px;
+}
+
+.import__nav [hidden] {
+    display: none;
+}
+
+.import__next {
+    border-color: var(--blue);
+    background: var(--blue);
+    color: var(--paper);
+}
+
+.import__next:hover {
+    background: var(--blue-hover);
+    border-color: var(--blue-hover);
+}
+
+@media (max-width: 640px) {
+    .import {
+        width: 100vw;
+        height: 100vh;
+        border-radius: 0;
+    }
+
+    .import__head,
+    .import__body,
+    .import__foot {
+        padding-left: 16px;
+        padding-right: 16px;
+    }
+}
+
+/* ---------- Zahlungsliste: IBAN-Pruefung und Werkzeuge ---------- */
+
+.iban-summary {
+    margin: 0 0 14px;
+    padding: 10px 14px;
+    border-left: 4px solid var(--green);
+    border-radius: 0 var(--radius) var(--radius) 0;
+    background: var(--green-tint);
+    font-size: 0.97rem;
+    font-weight: 500;
+}
+
+.iban-summary--bad {
+    border-left-color: var(--red);
+    background: var(--red-tint);
+}
+
+.iban-state {
+    display: block;
+    margin: 2px 0 0;
+    font-family: var(--font);
+    letter-spacing: 0;
+    font-size: 0.84rem;
+    font-weight: 600;
+}
+
+.iban-state--ok {
+    color: var(--green);
+}
+
+.iban-state--bad {
+    color: var(--red);
+}
+
+tr.row--invalid td {
+    background: #FFF7F6;
+}
+
+td.action {
+    white-space: nowrap;
+}
+
+.btn-edit {
+    margin-right: 14px;
+}
+
+.btn-edit:hover {
+    color: var(--blue);
+}
+
+.payments__tools {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+    margin-bottom: 16px;
+}
+
+.tool {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px 16px;
+    border: 1px solid var(--rule);
+    border-radius: var(--radius);
+    background: var(--surface);
+}
+
+.tool .field input {
+    background: var(--paper);
+}
+
+.tool.is-dragover {
+    border-color: var(--blue);
+    background: var(--blue-tint);
+    box-shadow: var(--focus);
+}
+
+.tool__title {
+    margin: 0;
+    font-weight: 650;
+    font-size: 0.97rem;
+}
+
+.tool__text {
+    margin: 0;
+    color: var(--ink-muted);
+    font-size: 0.95rem;
+}
+
+.tool__buttons {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 18px;
+    margin-top: auto;
+}
+
+.tool__buttons [hidden] {
+    display: none;
+}
+
+/* Bearbeiten-Dialog */
+.import--compact {
+    width: min(760px, calc(100vw - 32px));
+    height: auto;
+    max-height: calc(100vh - 32px);
+}
+
+.edit__fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.edit__fields .field[hidden] {
+    display: none;
+}
+
+/* Abgleich mit der Bank-Datei */
+.merge {
+    gap: 6px;
+}
+
+.merge__summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 26px;
+    margin: 0 0 6px;
+    font-size: 1rem;
+}
+
+.merge__note {
+    margin: 0;
+    padding: 8px 12px;
+    border-radius: var(--radius);
+    background: #FFF4D6;
+    font-size: 0.95rem;
+}
+
+.merge__section {
+    margin-top: 20px;
+}
+
+.merge__section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+.merge__section-head h3 {
+    font-size: 1.15rem;
+}
+
+.merge__count {
+    display: inline-block;
+    min-width: 1.8em;
+    margin-left: 6px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--blue-tint);
+    color: var(--blue);
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+.merge__bulk {
+    display: flex;
+    gap: 8px;
+}
+
+.merge__hint {
+    margin: 6px 0 12px;
+    color: var(--ink-muted);
+    font-size: 0.97rem;
+}
+
+.merge__item {
+    margin-bottom: 14px;
+}
+
+.merge__item-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 4px 16px;
+    margin-bottom: 6px;
+}
+
+.merge__item-head strong {
+    margin-right: 10px;
+}
+
+.merge__iban {
+    margin-right: 10px;
+    font-size: 0.92rem;
+}
+
+.merge__rows {
+    color: var(--ink-muted);
+    font-size: 0.9rem;
+}
+
+.merge__table th:first-child {
+    width: 16%;
+}
+
+.merge__opt {
+    width: 42%;
+    border-left: 3px solid transparent;
+}
+
+.merge__opt label {
+    display: block;
+    cursor: pointer;
+}
+
+th.merge__opt.is-chosen,
+td.merge__opt.is-chosen {
+    border-left-color: var(--blue);
+    background: var(--blue-tint);
+}
+
+th.merge__opt.is-chosen {
+    color: var(--blue);
+}
+
+.merge__field {
+    display: flex !important;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.merge__field input {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin-top: 3px;
+    accent-color: var(--blue);
+}
+
+.merge__mixed {
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: #FFF4D6;
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.merge__mixed[hidden] {
+    display: none;
+}
+
+.merge__choose {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 8px;
+}
+
+.merge__choose input {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--blue);
+}
+
+.merge__val {
+    word-break: break-word;
+}
+
+.merge mark {
+    padding: 0 2px;
+    border-radius: 3px;
+    background: #FFE08A;
+    color: var(--ink);
+}
+
+.merge__gap {
+    display: inline-block;
+    width: 3px;
+    height: 1em;
+    margin: 0 1px;
+    vertical-align: middle;
+    background: #E0A800;
+}
+
+.merge__empty {
+    color: var(--ink-muted);
+    font-style: italic;
+}
+
+.merge__only input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    accent-color: var(--blue);
+}
+
+.merge__only tr.is-off td {
+    color: var(--ink-muted);
+    text-decoration: line-through;
+    text-decoration-color: var(--rule);
+}
+
+.merge__only tr.is-off td:first-child {
+    text-decoration: none;
+}
+
+.merge__result {
+    margin: 0;
+    align-self: center;
+    font-size: 0.97rem;
+    font-weight: 600;
+}
+
+@media (max-width: 640px) {
+    .edit__fields {
+        grid-template-columns: 1fr;
+    }
+}
+
 @media print {
     @page {
         size: A4;
