@@ -381,13 +381,13 @@
                             <input type="file" id="excelFile" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" aria-labelledby="dropzoneTitle" aria-describedby="dropzoneText">
                             <svg class="dropzone__icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 15V4m0 0-4 4m4-4 4 4M5 15v3a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
                             <p class="dropzone__title" id="dropzoneTitle">Excel-Datei hierher ziehen oder <span class="dropzone__link">auswählen</span></p>
-                            <p class="dropzone__text" id="dropzoneText">.xlsx oder .xls, Spaltennamen in Zeile 1</p>
+                            <p class="dropzone__text" id="dropzoneText">.xlsx oder .xls – Bereich und Spalten wählen Sie danach aus</p>
                         </div>
                         <p id="fileName" class="file-chosen" aria-live="polite"></p>
 
                         <div class="columns-hint">
-                            <p id="directDebitInfo">Erwartete Spalten: <strong>Name, IBAN, BIC, Betrag, Verwendungszweck, Mandatsreferenz, Mandatsdatum</strong>. Reihenfolge und Schreibweise sind egal, BIC darf leer bleiben.</p>
-                            <p id="transferInfo" style="display: none;">Erwartete Spalten: <strong>Name, IBAN, BIC, Betrag, Verwendungszweck, Referenz</strong>. Reihenfolge und Schreibweise sind egal, BIC und Referenz dürfen leer bleiben.</p>
+                            <p id="directDebitInfo">Erwartete Spalten: <strong>Name, IBAN, BIC, Betrag, Verwendungszweck, Mandatsreferenz, Mandatsdatum</strong>. Nach dem Hochladen markieren Sie den Bereich mit Ihren Zahlungen und ordnen die Spalten zu. Passende Überschriften werden vorgeschlagen, BIC darf leer bleiben.</p>
+                            <p id="transferInfo" style="display: none;">Erwartete Spalten: <strong>Name, IBAN, BIC, Betrag, Verwendungszweck, Referenz</strong>. Nach dem Hochladen markieren Sie den Bereich mit Ihren Zahlungen und ordnen die Spalten zu. Passende Überschriften werden vorgeschlagen, BIC und Referenz dürfen leer bleiben.</p>
                             <button type="button" id="downloadTemplate" class="btn btn--quiet">Vorlage herunterladen (.xlsx)</button>
                         </div>
                     </div>
@@ -520,7 +520,7 @@
 
             <section id="excel" aria-labelledby="h-excel">
                 <h2 id="h-excel">Aufbau der Excel-Datei</h2>
-                <p>Die Daten stehen im ersten Arbeitsblatt, die Spaltennamen in Zeile 1. Reihenfolge, Groß- und Kleinschreibung sowie das Zellformat spielen keine Rolle; leere Zeilen werden übersprungen.</p>
+                <p>Die Zahlungen dürfen in einem beliebigen Arbeitsblatt und an beliebiger Stelle stehen. Nach dem Hochladen zeigt der Generator die ganze Tabelle: Sie markieren den Bereich mit Ihren Zahlungen und ordnen jeder Angabe eine Spalte zu. Haben die Spalten Überschriften wie in der Vorlage, sind Bereich und Zuordnung schon vorgeschlagen. Das Zellformat spielt keine Rolle; leere Zeilen werden übersprungen.</p>
                 <div class="table-scroll" tabindex="0" role="region" aria-label="Spalten der Excel-Datei">
                     <table class="formats">
                         <thead>
@@ -695,6 +695,74 @@
     <!-- Einzelpostenliste: wird beim Klick auf "Drucken" aus der Zahlungsliste
          befuellt und ist nur dann im Druck sichtbar (siehe style.css). -->
     <section id="printSheet" class="print-sheet" aria-label="Einzelpostenliste"></section>
+
+    <dialog id="importDialog" class="import" aria-labelledby="importTitle">
+        <form method="dialog" class="import__frame" id="importForm">
+            <header class="import__head">
+                <div>
+                    <p class="import__step" id="importStep">Schritt 1 von 2</p>
+                    <h2 id="importTitle">Bereich mit Ihren Zahlungen markieren</h2>
+                    <p class="import__file" id="importFile"></p>
+                </div>
+                <button type="button" class="import__close" id="importClose" aria-label="Import abbrechen">×</button>
+            </header>
+
+            <div class="import__body" id="importRangeStep">
+                <p class="import__intro">Ziehen Sie mit der Maus über die Tabelle, um den Bereich zu markieren, oder klicken Sie die erste Zelle an und die letzte mit gedrückter Umschalttaste. Sie können den Bereich auch in den Feldern eingeben.</p>
+                <div class="import__controls">
+                    <div class="field" id="importSheetField">
+                        <label for="importSheet">Arbeitsblatt</label>
+                        <select id="importSheet"></select>
+                    </div>
+                    <div class="field">
+                        <label for="importColFrom">Von Spalte</label>
+                        <select id="importColFrom" class="code"></select>
+                    </div>
+                    <div class="field">
+                        <label for="importColTo">Bis Spalte</label>
+                        <select id="importColTo" class="code"></select>
+                    </div>
+                    <div class="field">
+                        <label for="importRowFrom">Von Zeile</label>
+                        <input type="number" id="importRowFrom" class="code" min="1" step="1" inputmode="numeric">
+                    </div>
+                    <div class="field">
+                        <label for="importRowTo">Bis Zeile</label>
+                        <input type="number" id="importRowTo" class="code" min="1" step="1" inputmode="numeric">
+                    </div>
+                </div>
+                <div class="import__options">
+                    <label class="import__check"><input type="checkbox" id="importHeader"> Erste Zeile des Bereichs enthält Überschriften</label>
+                    <button type="button" class="btn btn--quiet" id="importDetect">Bereich automatisch erkennen</button>
+                </div>
+                <p class="import__status" id="importRangeStatus" aria-live="polite"></p>
+                <div class="import__grid" id="importGrid" tabindex="0" role="region" aria-label="Inhalt des Arbeitsblatts"></div>
+                <p class="import__note" id="importGridNote" hidden></p>
+            </div>
+
+            <div class="import__body" id="importMapStep" hidden>
+                <p class="import__intro">Wählen Sie für jede Angabe die Spalte, in der sie steht. Vorschläge anhand der Überschriften sind schon eingetragen. Pflichtangaben sind markiert.</p>
+                <div class="import__mapping" id="importMapping"></div>
+                <div class="import__filters">
+                    <label class="import__check"><input type="checkbox" id="importSkipNoIban"> Zeilen ohne IBAN auslassen</label>
+                    <p class="import__filter-hint" id="importSkipHint"></p>
+                </div>
+                <h3 class="import__subtitle">Vorschau</h3>
+                <p class="import__status" id="importMapStatus" aria-live="polite"></p>
+                <div class="table-scroll" id="importPreview" tabindex="0" role="region" aria-label="Vorschau der zugeordneten Daten"></div>
+            </div>
+
+            <p class="import__error" id="importError" role="alert" hidden></p>
+
+            <footer class="import__foot">
+                <button type="button" class="btn btn--quiet" id="importCancel">Abbrechen</button>
+                <div class="import__nav">
+                    <button type="button" class="btn" id="importBack" hidden>Zurück</button>
+                    <button type="button" class="btn import__next" id="importNext">Weiter zur Spaltenzuordnung</button>
+                </div>
+            </footer>
+        </form>
+    </dialog>
 
     <div id="toasts" class="toasts" aria-live="polite" aria-atomic="false"></div>
 </body>

@@ -11,7 +11,8 @@ Kostenloser, datenschutzfreundlicher SEPA-XML Generator fuer Lastschriften (pain
 - **SEPA-Lastschrift** (Geld einziehen) - pain.008.001.02 / pain.008.001.08
 - **SEPA-Ueberweisung** (Geld senden) - pain.001.001.03 / pain.001.001.08 / pain.001.001.09
 - **Oesterreich** - Profile der PSA (Payment Services Austria): pain.001.001.09.austrian.005 / pain.008.001.08.austrian.004
-- **Excel-Upload** - Transaktionen per Excel-Datei (.xlsx/.xls) importieren
+- **Excel-Upload** - Transaktionen per Excel-Datei (.xlsx/.xls) importieren; nach dem Hochladen Bereich markieren und Spalten zuordnen, Zeilen ohne IBAN auf Wunsch auslassen
+- **Name aus Vor- und Nachname** - beim Excel-Import zwei Spalten zu einem Namen zusammensetzen ("Max Mustermann" oder "Mustermann, Max")
 - **Manuelle Eingabe** - Transaktionen einzeln hinzufuegen
 - **Einzelpostenliste** - Zahlungen mit Summe drucken, als PDF oder als Excel-Datei sichern (wieder einlesbar)
 - **Sammel- oder Einzelbuchung** - Buchungswunsch an die Bank (BtchBookg), Voreinstellung Einzelbuchung
@@ -114,9 +115,20 @@ kein `//` (EPC-Regel; das PSA-Schema prueft sie per Muster).
 ### 3. Transaktionen hinzufuegen
 
 **Per Excel-Upload:**
-1. Vorlage herunterladen
-2. Daten eintragen
-3. Datei hochladen (Drag & Drop oder Klick)
+1. Vorlage herunterladen und Daten eintragen – oder eine eigene Excel-Datei verwenden
+2. Datei hochladen (Drag & Drop oder Klick)
+3. **Bereich markieren:** Der Generator zeigt das Arbeitsblatt mit Spaltenbuchstaben
+   und Zeilennummern. Den Bereich mit den Zahlungen mit der Maus ziehen
+   (oder Klick + Umschalt-Klick, oder ueber die Felder Von/Bis Spalte und Zeile).
+   Bei mehreren Arbeitsblaettern laesst sich das Blatt waehlen. Ein Vorschlag
+   ist schon markiert: ab der Zeile mit erkannten Ueberschriften, ohne Summenzeile.
+4. **Spalten zuordnen:** Fuer jede Angabe die passende Spalte waehlen; Vorschlaege
+   anhand der Ueberschriften (bzw. bei IBAN und BIC anhand des Inhalts) sind
+   eingetragen. Mit "Zeilen ohne IBAN auslassen" fallen Zeilen mit leerer IBAN weg.
+   Eine Vorschau zeigt die ersten Zahlungen und die Summe.
+5. "Zahlungen uebernehmen" – danach geht es wie gewohnt weiter.
+
+Betraege duerfen Zahlen oder Text sein (`45,00`, `1.234,56 €`, `1,234.56`).
 
 **Erwartete Spalten (Lastschrift):**
 | Name | IBAN | BIC | Betrag | Verwendungszweck | Mandatsreferenz | Mandatsdatum |
@@ -126,7 +138,7 @@ kein `//` (EPC-Regel; das PSA-Schema prueft sie per Muster).
 | Name | IBAN | BIC | Betrag | Verwendungszweck | Referenz |
 |---|---|---|---|---|---|
 
-Die Spaltenbezeichnungen werden flexibel erkannt (deutsch/englisch, gross/klein).
+Die Spaltenbezeichnungen werden flexibel erkannt (deutsch/englisch, gross/klein); andere Bezeichnungen ordnen Sie im Dialog selbst zu.
 
 Das Mandatsdatum ist das Datum der Unterschrift, nicht die Faelligkeit. Es darf
 eine Excel-Datumszelle oder Text (`TT.MM.JJJJ`, `JJJJ-MM-TT`) sein und landet
