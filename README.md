@@ -62,6 +62,7 @@ sepa-xml-generator/
 │   ├── sepa.test.js      # Automatisierte Tests
 │   ├── excel-mapping.test.js # Bereich, Spaltenzuordnung, Vor-/Nachname, Betraege, IBAN-Filter
 │   ├── zahlungen.test.js # IBAN-Pruefung, Sammel-Verwendungszweck, Bank-Datei, Abgleich
+│   ├── oberflaeche.test.js # Import, Liste und Abgleich im Browser (Playwright, optional)
 │   ├── build.test.js     # Paket, Offline-Version, FAQ-Abgleich (20 Tests)
 │   └── xsd/              # ISO-Schemata, psa/ = Profile fuer Oesterreich
 └── README.md             # Diese Datei
@@ -131,7 +132,7 @@ kein `//` (EPC-Regel; das PSA-Schema prueft sie per Muster).
    Eine Vorschau zeigt die ersten Zahlungen und die Summe.
 5. "Zahlungen uebernehmen" – danach geht es wie gewohnt weiter.
 
-Betraege duerfen Zahlen oder Text sein (`45,00`, `1.234,56 €`, `1,234.56`).
+Betraege duerfen Zahlen oder Text sein (`45,00`, `1.234,56 €`, `1.234`, `1,234.56`).
 
 **Erwartete Spalten (Lastschrift):**
 | Name | IBAN | BIC | Betrag | Verwendungszweck | Mandatsreferenz | Mandatsdatum |
@@ -288,7 +289,14 @@ npm install
 npm test
 ```
 
-### Testabdeckung (325 Tests)
+Die Tests der Oberflaeche laufen im echten Browser und brauchen Playwright.
+Ohne Playwright werden sie uebersprungen. Einmalig einrichten:
+
+```bash
+npm install --no-save playwright && npx playwright install chromium
+```
+
+### Testabdeckung (467 Tests)
 | Suite | Beschreibung |
 |---|---|
 | Lastschrift x Formate | Alle pain.008-Formate mit verschiedenen Optionen |

@@ -182,6 +182,12 @@ document.addEventListener('DOMContentLoaded', function() {
     /** Liste aller aktuellen Transaktionen (aus Excel oder manueller Eingabe) */
     let currentTransactions = [];
 
+    /**
+     * Stand der Liste vor dem letzten "Bei allen eintragen" (fuer
+     * Rueckgaengig). Jede andere Aenderung verwirft ihn, siehe updatePreview().
+     */
+    let bulkUndoList = null;
+
     /** Aktuelle Zahlungsart: 'directDebit' (Lastschrift) oder 'transfer' (Ueberweisung) */
     let currentPaymentType = 'directDebit';
 
@@ -1714,9 +1720,17 @@ document.addEventListener('DOMContentLoaded', function() {
      * Aktualisiert die Vorschautabelle mit allen aktuellen Transaktionen.
      * Zeigt Zusammenfassung (Anzahl, Gesamtbetrag) und eine Tabelle mit
      * allen Transaktionen inkl. Loeschen-Button.
+     *
+     * Wird nach jeder Aenderung der Liste aufgerufen und verwirft deshalb den
+     * Stand fuer Rueckgaengig: Er wuerde sonst neuere Daten ueberschreiben,
+     * etwa nach einem weiteren Import.
      */
     function updatePreview() {
         updateFileSummary();
+        if (bulkUndoList) {
+            bulkUndoList = null;
+            bulkUndo.hidden = true;
+        }
 
         // Keine Transaktionen: Vorschau ausblenden
         if (currentTransactions.length === 0) {
@@ -1781,9 +1795,6 @@ document.addEventListener('DOMContentLoaded', function() {
     const bulkApply = document.getElementById('bulkApply');
     const bulkUndo = document.getElementById('bulkUndo');
 
-    /** Stand vor dem letzten "Bei allen eintragen" (fuer Rueckgaengig) */
-    let bulkUndoList = null;
-
     /** Zeigt ueber der Liste, ob alle IBANs gueltig sind */
     function renderIbanSummary() {
         const bad = currentTransactions
@@ -1831,9 +1842,9 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         const tooLong = list.filter(t => t.remittanceInfo.length > 140).length;
         currentTransactions = list;
+        updatePreview();
         bulkUndoList = before;
         bulkUndo.hidden = false;
-        updatePreview();
         showSuccess(`Verwendungszweck bei ${changed} Zahlung${changed === 1 ? '' : 'en'} eingetragen.` +
             (tooLong ? ` Achtung: ${tooLong} sind länger als 140 Zeichen.` : ''), tooLong ? 'info' : undefined);
     });
@@ -1841,8 +1852,6 @@ document.addEventListener('DOMContentLoaded', function() {
     bulkUndo.addEventListener('click', () => {
         if (!bulkUndoList) return;
         currentTransactions = bulkUndoList;
-        bulkUndoList = null;
-        bulkUndo.hidden = true;
         updatePreview();
         showSuccess('Verwendungszwecke wiederhergestellt.');
     });
@@ -2278,8 +2287,6 @@ document.addEventListener('DOMContentLoaded', function() {
             return;
         }
         currentTransactions = result;
-        bulkUndoList = null;
-        bulkUndo.hidden = true;
         closeMergeDialog();
         updatePreview();
         const info = [];
