@@ -178,7 +178,10 @@ describe('Excel-Mapping: Betraege lesen', () => {
   const cases = [
     [12.5, 12.5], ['45,00', 45], ['1.234,56', 1234.56], ['1,234.56', 1234.56],
     ['1.234.567', 1234567], ['12.50', 12.5], [' 99,9 € ', 99.9], ['EUR 7', 7],
-    ['1 234,56', 1234.56], ['-3,10', -3.1]
+    ['1 234,56', 1234.56], ['-3,10', -3.1],
+    // Ein Punkt mit genau drei Ziffern dahinter ist ein Tausenderpunkt:
+    // SEPA-Betraege haben hoechstens zwei Nachkommastellen.
+    ['1.234', 1234], ['12.500 €', 12500], ['0.125', 0.125], ['1.5', 1.5]
   ];
   for (const [input, expected] of cases) {
     it(`${JSON.stringify(input)} -> ${expected}`, () => {

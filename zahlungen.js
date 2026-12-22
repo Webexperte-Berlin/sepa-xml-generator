@@ -99,7 +99,7 @@
         const value = String(text === null || text === undefined ? '' : text).trim();
         const result = list.map(t => {
             if (onlyEmpty && String(t.remittanceInfo || '').trim() !== '') return { ...t };
-            const next = value.replace(/\{name\}/gi, t.name || '').replace(/\s+/g, ' ').trim();
+            const next = value.replace(/\{name\}/gi, () => t.name || '').replace(/\s+/g, ' ').trim();
             if (next !== (t.remittanceInfo || '')) changed++;
             return { ...t, remittanceInfo: next };
         });
@@ -357,11 +357,13 @@
      * Gleich im Sinne des Abgleichs? Texte werden normalisiert verglichen
      * (Gross-/Kleinschreibung, Leerzeichen; im Browser zusaetzlich nach der
      * SEPA-Zeichenumwandlung, damit "Müller" und "Mueller" gleich sind).
-     * Der BIC wird nicht verglichen.
+     * Der BIC wird nicht verglichen. Fehlt das Mandatsdatum in der Bank-Datei
+     * (b), ist das kein Unterschied: camt-Dateien enthalten es nie, und die
+     * Uebernahme wuerde das Datum in der Liste loeschen.
      */
     function sameValue(key, a, b, normalize) {
         if (key === 'amount') return Math.round((Number(a) || 0) * 100) === Math.round((Number(b) || 0) * 100);
-        if (key === 'mandateSignatureDate') return String(a || '').trim() === String(b || '').trim();
+        if (key === 'mandateSignatureDate') return isBlank(b) || String(a || '').trim() === String(b).trim();
         return normalize(a) === normalize(b);
     }
 

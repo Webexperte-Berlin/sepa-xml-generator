@@ -69,6 +69,11 @@ describe('Zahlungen: Verwendungszweck fuer alle', () => {
     const { list: out } = Z.setRemittanceForAll(list, 'Beitrag {name} 2027', false);
     assert.strictEqual(out[1].remittanceInfo, 'Beitrag Erika 2027');
   });
+
+  it('{name} uebernimmt Sonderzeichen wie "$&" unveraendert', () => {
+    const { list: out } = Z.setRemittanceForAll([{ name: 'A $& B', remittanceInfo: '' }], 'Beitrag {name}', false);
+    assert.strictEqual(out[0].remittanceInfo, 'Beitrag A $& B');
+  });
 });
 
 // --- SEPA-Dateien ----------------------------------------------------------
@@ -209,6 +214,20 @@ describe('Zahlungen: Abgleich ueber die IBAN', () => {
     assert.deepStrictEqual(Z.pickVersion(pair, 'excel'), excel[0]);
     assert.deepStrictEqual(Z.pickVersion(pair, 'bank'), bank[0]);
     assert.notStrictEqual(Z.pickVersion(pair, 'bank'), bank[0], 'Kopie, nicht dasselbe Objekt');
+  });
+
+  it('ein fehlendes Mandatsdatum in der Bank-Datei (camt) ist kein Unterschied', () => {
+    const own = { name: 'Anna', iban: 'DE75512108001245126199', amount: 25, mandateId: 'M-1', mandateSignatureDate: '2024-01-01' };
+    const r = Z.compareByIban([own], [{ ...own, mandateSignatureDate: '' }], 'directDebit');
+    assert.deepStrictEqual(r.matched[0].diffs, []);
+  });
+
+  it('ein abweichendes oder nur in der Bank-Datei vorhandenes Mandatsdatum bleibt ein Unterschied', () => {
+    const bank = { name: 'Anna', iban: 'DE75512108001245126199', amount: 25, mandateId: 'M-1', mandateSignatureDate: '2024-01-01' };
+    for (const date of ['2023-05-05', '']) {
+      const r = Z.compareByIban([{ ...bank, mandateSignatureDate: date }], [bank], 'directDebit');
+      assert.deepStrictEqual(r.matched[0].diffs, ['mandateSignatureDate']);
+    }
   });
 });
 

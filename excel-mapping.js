@@ -394,7 +394,9 @@
      * Liest einen Betrag. Zahlen bleiben unveraendert. Text darf Waehrung,
      * Leerzeichen und Tausenderpunkte enthalten: "1.234,56 €", "45,00",
      * "1,234.56", "EUR 12.5". Das zuletzt stehende Trennzeichen gilt als
-     * Dezimaltrennzeichen; steht nur ein Komma, ist es eines.
+     * Dezimaltrennzeichen; steht nur ein Komma, ist es eines. Ein einzelner
+     * Punkt mit genau drei Ziffern dahinter ("1.234") ist ein Tausenderpunkt,
+     * denn SEPA-Betraege haben hoechstens zwei Nachkommastellen.
      *
      * @returns {number} Betrag oder NaN, wenn der Text kein Betrag ist
      */
@@ -412,6 +414,8 @@
         } else if (lastComma > -1) {
             if ((s.match(/,/g) || []).length > 1) return NaN;
             s = s.replace(',', '.');
+        } else if (/^-?[1-9]\d{0,2}\.\d{3}$/.test(s)) {
+            s = s.replace('.', '');
         } else if ((s.match(/\./g) || []).length > 1) {
             // "1.234.567" – nur Tausenderpunkte
             if (!/^-?\d{1,3}(\.\d{3})+$/.test(s)) return NaN;
